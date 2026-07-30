@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/theme_extensions.dart';
+import '../../../providers/live_feedback_provider.dart';
 
 /// Pulsing recording indicator dot used in the top status bar.
 class RecordingDot extends StatefulWidget {
@@ -52,41 +53,55 @@ class CircleBorderDot extends StatelessWidget {
   }
 }
 
-/// Small floating cue card shown during a live session ("Slow down
-/// slightly", etc). Only one cue is ever visible at a time.
-class LiveCueCard extends StatelessWidget {
-  const LiveCueCard({super.key, required this.message});
+/// The single coaching surface used for every non-blocking live feedback item.
+class LiveFeedbackCard extends StatelessWidget {
+  const LiveFeedbackCard({super.key, required this.item});
 
-  final String message;
+  final LiveFeedbackItem item;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final Color accent;
+    final IconData icon;
+
+    switch (item.kind) {
+      case LiveFeedbackKind.warning:
+        accent = colors.danger;
+        icon = Icons.warning_amber_rounded;
+      case LiveFeedbackKind.posture:
+        accent = colors.warning;
+        icon = Icons.self_improvement_rounded;
+      case LiveFeedbackKind.eyeContact:
+        accent = colors.warning;
+        icon = Icons.remove_red_eye_outlined;
+      case LiveFeedbackKind.movement:
+        accent = colors.warning;
+        icon = Icons.pan_tool_alt_rounded;
+      case LiveFeedbackKind.coaching:
+        accent = colors.primaryAccent;
+        icon = Icons.tips_and_updates_rounded;
+    }
+
     return Container(
+      width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
         color: colors.elevatedSurface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colors.primaryAccent.withValues(alpha: 0.4)),
+        border: Border.all(color: accent.withValues(alpha: 0.5)),
         boxShadow: [
-          BoxShadow(
-            color: colors.primaryAccent.withValues(alpha: 0.15),
-            blurRadius: 16,
-          ),
+          BoxShadow(color: accent.withValues(alpha: 0.15), blurRadius: 16),
         ],
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            Icons.tips_and_updates_rounded,
-            size: 18,
-            color: colors.primaryAccent,
-          ),
+          Icon(icon, size: 18, color: accent),
           const SizedBox(width: 10),
           Flexible(
             child: Text(
-              message,
+              item.message,
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,

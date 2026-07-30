@@ -9,6 +9,7 @@ import '../../core/widgets/stage_card.dart';
 import '../../models/practice_session.dart';
 import '../../models/recorded_session.dart'; // Import for RecordingStatus
 import '../../providers/app_state_provider.dart';
+import '../../providers/live_feedback_provider.dart';
 import '../../providers/practice_setup_provider.dart';
 import '../../providers/session_provider.dart';
 import '../../providers/recording_provider.dart';
@@ -28,24 +29,31 @@ class LiveSessionScreen extends ConsumerStatefulWidget {
 
 class _LiveSessionScreenState extends ConsumerState<LiveSessionScreen> {
   bool _endingTriggered = false;
+  ValueNotifier<PostureMetrics>? _postureMetrics;
+  bool _wasSlouching = false;
+  bool _wasLookingAway = false;
+  bool _wasFidgeting = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(liveFeedbackProvider.notifier).reset();
       final draft = ref.read(practiceSetupProvider);
       final session = PracticeSession(
         id: 'session-${DateTime.now().millisecondsSinceEpoch}',
         type: draft.type ?? PracticeType.jobInterview,
         title: draft.roleName.isNotEmpty
             ? draft.roleName
-            : (draft.presentationTopic.isNotEmpty 
-                ? draft.presentationTopic 
-                : (draft.organizationName.isNotEmpty ? 'Interview at ${draft.organizationName}' : 'Training Round')),
+            : (draft.presentationTopic.isNotEmpty
+                  ? draft.presentationTopic
+                  : (draft.organizationName.isNotEmpty
+                        ? 'Interview at ${draft.organizationName}'
+                        : 'Training Round')),
         language: draft.language,
         pressureLevel: draft.pressureLevel,
-        duration: draft.questionTiming == QuestionTiming.atEnd 
-            ? draft.presentationDuration + draft.qaDuration 
+        duration: draft.questionTiming == QuestionTiming.atEnd
+            ? draft.presentationDuration + draft.qaDuration
             : draft.duration,
         questionTiming: draft.questionTiming,
         presentationDuration: draft.presentationDuration,
@@ -70,7 +78,9 @@ class _LiveSessionScreenState extends ConsumerState<LiveSessionScreen> {
       );
 
       // Safe debug logging (never logs keys or file contents)
-      debugPrint('Presentation analysis loaded - documentId: ${session.presentationDocumentId}, filename: ${session.presentationFilename}, summary length: ${session.presentationSummary?.length ?? 0}, topics: ${session.presentationTopics.length}');
+      debugPrint(
+        'Presentation analysis loaded - documentId: ${session.presentationDocumentId}, filename: ${session.presentationFilename}, summary length: ${session.presentationSummary?.length ?? 0}, topics: ${session.presentationTopics.length}',
+      );
 
       ref.read(liveSessionProvider.notifier).start(session);
 
@@ -80,15 +90,128 @@ class _LiveSessionScreenState extends ConsumerState<LiveSessionScreen> {
 
       // Initialize camera for live session
       recordingNotifier.initializeCamera();
+
+      _postureMetrics = recordingNotifier.cameraService.postureMetrics;
+      _postureMetrics!.addListener(_handlePostureMetrics);
     });
   }
 
   @override
   void dispose() {
+    _postureMetrics?.removeListener(_handlePostureMetrics);
+    ref.read(liveFeedbackProvider.notifier).reset();
     // Clear the session state when leaving the screen to ensure fresh start next time
     ref.read(liveSessionProvider.notifier).clear();
     ref.read(recordingControllerProvider.notifier).reset();
     super.dispose();
+  }
+
+  void _handleSessionFeedback(
+    LiveSessionState? previous,
+    LiveSessionState? current,
+  ) {
+    if (current == null) return;
+    final feedback = ref.read(liveFeedbackProvider.notifier);
+
+    if (previous?.breakpointDetected != current.breakpointDetected) {
+      feedback.setPaused(current.breakpointDetected);
+    }
+
+    if (previous?.activeWarning != current.activeWarning) {
+      final previousWarning = previous?.activeWarning;
+      if (previousWarning != null) {
+        feedback.removePending('warning:$previousWarning');
+      }
+
+      final warning = current.activeWarning;
+      if (warning != null && _warningEnabled(current, warning)) {
+        feedback.enqueue(
+          LiveFeedbackItem(
+            id: 'warning:$warning',
+            message: _friendlyWarning(warning),
+            kind: LiveFeedbackKind.warning,
+          ),
+        );
+      }
+    }
+
+    if (current.currentCue != null &&
+        previous?.currentCue != current.currentCue) {
+      feedback.enqueue(
+        LiveFeedbackItem(
+          id: 'cue:${current.currentCue}',
+          message: current.currentCue!,
+          kind: LiveFeedbackKind.coaching,
+        ),
+      );
+    }
+  }
+
+  bool _warningEnabled(LiveSessionState state, String warning) {
+    if (warning.contains('filler')) {
+      return state.session.selectedCues.contains(LiveCue.fillerWords);
+    }
+    return state.session.selectedCues.contains(LiveCue.answerStructure);
+  }
+
+  String _friendlyWarning(String warning) {
+    if (warning.contains('filler')) {
+      return 'Try replacing filler words with a short pause.';
+    }
+    if (warning.contains('10 seconds')) {
+      return 'Take a breath, then begin your answer when you are ready.';
+    }
+    return warning;
+  }
+
+  void _handlePostureMetrics() {
+    if (!mounted) return;
+    final metrics = _postureMetrics?.value;
+    final session = ref.read(liveSessionProvider);
+    if (metrics == null || session == null || !metrics.poseDetected) return;
+
+    final feedback = ref.read(liveFeedbackProvider.notifier);
+
+    if (metrics.isSlouching && !_wasSlouching) {
+      feedback.enqueue(
+        const LiveFeedbackItem(
+          id: 'posture',
+          message: 'Straighten your back and lift your head slightly.',
+          kind: LiveFeedbackKind.posture,
+        ),
+      );
+    } else if (!metrics.isSlouching && _wasSlouching) {
+      feedback.removePending('posture');
+    }
+
+    final gazeEnabled = session.session.selectedCues.contains(LiveCue.gaze);
+    if (gazeEnabled && metrics.isLookingAway && !_wasLookingAway) {
+      feedback.enqueue(
+        const LiveFeedbackItem(
+          id: 'eye-contact',
+          message: 'Bring your gaze back toward the camera.',
+          kind: LiveFeedbackKind.eyeContact,
+        ),
+      );
+    } else if (!metrics.isLookingAway && _wasLookingAway) {
+      feedback.removePending('eye-contact');
+    }
+
+    if (metrics.isFidgeting && !_wasFidgeting) {
+      feedback.enqueue(
+        const LiveFeedbackItem(
+          id: 'movement',
+          message: 'Relax your hands and keep your movements intentional.',
+          kind: LiveFeedbackKind.movement,
+        ),
+      );
+    } else if (!metrics.isFidgeting && _wasFidgeting) {
+      feedback.removePending('movement');
+    }
+
+    _wasSlouching = metrics.isSlouching;
+    _wasLookingAway = metrics.isLookingAway;
+    _wasFidgeting = metrics.isFidgeting;
   }
 
   String _formatDuration(Duration d) {
@@ -103,10 +226,12 @@ class _LiveSessionScreenState extends ConsumerState<LiveSessionScreen> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final liveState = ref.watch(liveSessionProvider);
+    final feedbackState = ref.watch(liveFeedbackProvider);
     final recordingState = ref.watch(recordingControllerProvider);
     final settings = ref.watch(appSettingsProvider);
     final liveNotifier = ref.read(liveSessionProvider.notifier);
     final recordingNotifier = ref.read(recordingControllerProvider.notifier);
+    ref.listen<LiveSessionState?>(liveSessionProvider, _handleSessionFeedback);
 
     if (liveState == null) {
       return Scaffold(
@@ -132,11 +257,19 @@ class _LiveSessionScreenState extends ConsumerState<LiveSessionScreen> {
               children: [
                 _StatusBar(
                   elapsed: _formatDuration(liveState.elapsed),
-                  remaining: liveState.session.questionTiming == QuestionTiming.atEnd
+                  remaining:
+                      liveState.session.questionTiming == QuestionTiming.atEnd
                       ? (liveState.isQaMode
-                          ? _formatDuration(liveState.session.duration - liveState.elapsed)
-                          : _formatDuration(liveState.session.presentationDuration! - liveState.elapsed))
-                      : _formatDuration(liveState.session.duration - liveState.elapsed),
+                            ? _formatDuration(
+                                liveState.session.duration - liveState.elapsed,
+                              )
+                            : _formatDuration(
+                                liveState.session.presentationDuration! -
+                                    liveState.elapsed,
+                              ))
+                      : _formatDuration(
+                          liveState.session.duration - liveState.elapsed,
+                        ),
                   isQaMode: liveState.isQaMode,
                   pressureLevel: liveState.session.pressureLevel.label,
                   recordingStatus: recordingState.status,
@@ -148,7 +281,9 @@ class _LiveSessionScreenState extends ConsumerState<LiveSessionScreen> {
                     child: Column(
                       children: [
                         if (liveState.session.presentationFilename != null)
-                          _SessionPresentationUnderstandingCard(session: liveState.session),
+                          _SessionPresentationUnderstandingCard(
+                            session: liveState.session,
+                          ),
                         _VideoArea(
                           question: liveState.currentQuestion,
                           cameraOn: recordingState.isCameraOn,
@@ -157,41 +292,15 @@ class _LiveSessionScreenState extends ConsumerState<LiveSessionScreen> {
                           recordingState: recordingState,
                         ),
                         const SizedBox(height: 16),
-                        /* 
-                        _TranscriptPanel(
-                          lines: liveState.transcriptLines,
-                          status: liveState.speechStatus,
-                          warning: liveState.activeWarning,
-                        ),
-                        */
-                        if (liveState.activeWarning != null) ...[
-                          const SizedBox(height: 16),
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                            decoration: BoxDecoration(
-                              color: colors.danger.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: colors.danger.withValues(alpha: 0.3)),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(Icons.warning_amber_rounded, color: colors.danger, size: 18),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    liveState.activeWarning!,
-                                    style: TextStyle(
-                                      color: colors.danger,
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 250),
+                          child: feedbackState.activeItem == null
+                              ? const SizedBox.shrink()
+                              : LiveFeedbackCard(
+                                  key: ValueKey(feedbackState.activeItem!.id),
+                                  item: feedbackState.activeItem!,
                                 ),
-                              ],
-                            ),
-                          ),
-                        ],
+                        ),
                         const SizedBox(height: 16),
                         Wrap(
                           spacing: 10,
@@ -215,25 +324,8 @@ class _LiveSessionScreenState extends ConsumerState<LiveSessionScreen> {
                               value: '${liveState.elapsed.inSeconds}s',
                               icon: Icons.timer_outlined,
                             ),
-                            MetricChip(
-                              label: 'Gaze',
-                              value: liveState.metrics?.gazeStatus ?? 'Steady',
-                              icon: Icons.remove_red_eye_outlined,
-                              tone:
-                                  (liveState.metrics?.gazeStatus ?? 'Steady') ==
-                                      'Drifting'
-                                  ? MetricTone.warning
-                                  : MetricTone.positive,
-                            ),
                           ],
                         ),
-                        if (liveState.currentCue != null) ...[
-                          const SizedBox(height: 16),
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: LiveCueCard(message: liveState.currentCue!),
-                          ),
-                        ],
                         const SizedBox(height: 12),
                         Align(
                           alignment: Alignment.centerLeft,
@@ -292,10 +384,10 @@ class _LiveSessionScreenState extends ConsumerState<LiveSessionScreen> {
         .read(recordingControllerProvider.notifier)
         .stopRecording();
     liveNotifier.endSession();
-    
+
     // Reset setup provider so the next session starts fresh
     ref.read(practiceSetupProvider.notifier).reset();
-    
+
     if (!context.mounted) return;
 
     if (recordedSession != null) {
@@ -404,10 +496,7 @@ class _StatusBar extends StatelessWidget {
               ),
               Text(
                 isQaMode ? 'Q&A: $remaining' : 'Time left: $remaining',
-                style: TextStyle(
-                  fontSize: 10,
-                  color: colors.textMuted,
-                ),
+                style: TextStyle(fontSize: 10, color: colors.textMuted),
               ),
             ],
           ),
@@ -483,9 +572,9 @@ class _SessionPresentationUnderstandingCardState
                       ? 'AI understood your presentation'
                       : 'Presentation uploaded, but analysis is not ready.',
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: isReady ? colors.textPrimary : colors.textMuted,
-                      ),
+                    fontWeight: FontWeight.w700,
+                    color: isReady ? colors.textPrimary : colors.textMuted,
+                  ),
                 ),
               ),
             ],
@@ -505,7 +594,11 @@ class _SessionPresentationUnderstandingCardState
             const SizedBox(height: 10),
             Text(
               session.presentationSummary!,
-              style: TextStyle(color: colors.textSecondary, fontSize: 12.5, height: 1.4),
+              style: TextStyle(
+                color: colors.textSecondary,
+                fontSize: 12.5,
+                height: 1.4,
+              ),
             ),
             if (session.presentationTopics.isNotEmpty) ...[
               const SizedBox(height: 12),
@@ -514,21 +607,31 @@ class _SessionPresentationUnderstandingCardState
                 runSpacing: 8,
                 children: session.presentationTopics.take(3).map((topic) {
                   return Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
                     decoration: BoxDecoration(
                       color: colors.primaryAccent.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: colors.primaryAccent.withValues(alpha: 0.3)),
+                      border: Border.all(
+                        color: colors.primaryAccent.withValues(alpha: 0.3),
+                      ),
                     ),
                     child: Text(
                       topic,
-                      style: TextStyle(fontSize: 11.5, color: colors.primaryAccent, fontWeight: FontWeight.w600),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: colors.primaryAccent,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   );
                 }).toList(),
               ),
             ],
-            if (session.keyFacts.isNotEmpty || session.suggestedQuestionAreas.isNotEmpty) ...[
+            if (session.keyFacts.isNotEmpty ||
+                session.suggestedQuestionAreas.isNotEmpty) ...[
               const SizedBox(height: 12),
               InkWell(
                 onTap: () => setState(() => _isExpanded = !_isExpanded),
@@ -562,7 +665,11 @@ class _SessionPresentationUnderstandingCardState
                 if (session.keyFacts.isNotEmpty) ...[
                   Text(
                     'Key Facts:',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: colors.textMuted),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: colors.textMuted,
+                    ),
                   ),
                   const SizedBox(height: 4),
                   ...session.keyFacts.map(
@@ -571,9 +678,21 @@ class _SessionPresentationUnderstandingCardState
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('• ', style: TextStyle(color: colors.primaryAccent, fontSize: 12)),
+                          Text(
+                            '• ',
+                            style: TextStyle(
+                              color: colors.primaryAccent,
+                              fontSize: 12,
+                            ),
+                          ),
                           Expanded(
-                            child: Text(fact, style: TextStyle(fontSize: 11.5, color: colors.textSecondary)),
+                            child: Text(
+                              fact,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: colors.textSecondary,
+                              ),
+                            ),
                           ),
                         ],
                       ),
@@ -584,7 +703,11 @@ class _SessionPresentationUnderstandingCardState
                   const SizedBox(height: 8),
                   Text(
                     'Likely Question Areas:',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: colors.textMuted),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: colors.textMuted,
+                    ),
                   ),
                   const SizedBox(height: 4),
                   ...session.suggestedQuestionAreas.map(
@@ -593,9 +716,21 @@ class _SessionPresentationUnderstandingCardState
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('• ', style: TextStyle(color: colors.secondaryAccent, fontSize: 12)),
+                          Text(
+                            '• ',
+                            style: TextStyle(
+                              color: colors.secondaryAccent,
+                              fontSize: 12,
+                            ),
+                          ),
                           Expanded(
-                            child: Text(area, style: TextStyle(fontSize: 11.5, color: colors.textSecondary)),
+                            child: Text(
+                              area,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: colors.textSecondary,
+                              ),
+                            ),
                           ),
                         ],
                       ),
@@ -662,20 +797,6 @@ class _VideoArea extends ConsumerWidget {
             right: 14,
             child: UserPreviewCard(cameraOn: cameraOn),
           ),
-          if (cameraOn)
-            Positioned(
-              top: 14,
-              left: 14,
-              child: ValueListenableBuilder<PostureMetrics>(
-                valueListenable: ref
-                    .read(recordingControllerProvider.notifier)
-                    .cameraService
-                    .postureMetrics,
-                builder: (context, metrics, _) {
-                  return _BodyLanguageOverlay(metrics: metrics);
-                },
-              ),
-            ),
           Positioned(
             left: 14,
             right: 14,
@@ -700,207 +821,6 @@ class _VideoArea extends ConsumerWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _BodyLanguageOverlay extends StatelessWidget {
-  const _BodyLanguageOverlay({required this.metrics});
-
-  final PostureMetrics metrics;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!metrics.poseDetected) {
-      return const _AnalysisBadge(
-        icon: Icons.accessibility_new_rounded,
-        label: 'Analyzing pose',
-        isGood: null,
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _AnalysisBadge(
-          icon: Icons.self_improvement_rounded,
-          label: metrics.isSlouching ? 'Posture warning' : 'Posture good',
-          isGood: !metrics.isSlouching,
-        ),
-        const SizedBox(height: 6),
-        _AnalysisBadge(
-          icon: Icons.remove_red_eye_outlined,
-          label: metrics.isLookingAway ? 'Look at camera' : 'Eye contact good',
-          isGood: !metrics.isLookingAway,
-        ),
-        const SizedBox(height: 6),
-        _AnalysisBadge(
-          icon: Icons.pan_tool_alt_rounded,
-          label: metrics.isFidgeting ? 'Movement warning' : 'Movement good',
-          isGood: !metrics.isFidgeting,
-        ),
-      ],
-    );
-  }
-}
-
-class _AnalysisBadge extends StatelessWidget {
-  const _AnalysisBadge({
-    required this.icon,
-    required this.label,
-    required this.isGood,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool? isGood;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final statusColor = isGood == null
-        ? colors.textMuted
-        : isGood!
-        ? colors.success
-        : colors.danger;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-      decoration: BoxDecoration(
-        color: colors.surface.withValues(alpha: 0.92),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: statusColor.withValues(alpha: 0.8)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.12),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: statusColor),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: TextStyle(
-              color: statusColor,
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TranscriptPanel extends StatelessWidget {
-  const _TranscriptPanel({
-    required this.lines, 
-    this.status = '',
-    this.warning,
-  });
-  final List<String> lines;
-  final String status;
-  final String? warning;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Column(
-      children: [
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: colors.surface,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: colors.border),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Live transcript',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  if (status.isNotEmpty)
-                    Text(
-                      status,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: status.contains('Error') || status.contains('Error')
-                            ? colors.danger
-                            : status.contains('Connected') ||
-                                  status.contains('Listening')
-                            ? colors.success
-                            : colors.textMuted,
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              if (lines.isEmpty && status.contains('Listening'))
-                Text(
-                  'Speak now...',
-                  style: TextStyle(
-                    fontStyle: FontStyle.italic,
-                    fontSize: 13,
-                    color: colors.textMuted,
-                  ),
-                )
-              else
-                ...lines.map(
-                  (line) => Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: Text(
-                      line,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: colors.textSecondary,
-                        height: 1.4,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        if (warning != null) ...[
-          const SizedBox(height: 8),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: colors.danger.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: colors.danger.withValues(alpha: 0.3)),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.warning_amber_rounded, color: colors.danger, size: 18),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    warning!,
-                    style: TextStyle(
-                      color: colors.danger,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ],
     );
   }
 }

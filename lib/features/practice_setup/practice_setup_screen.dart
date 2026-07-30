@@ -189,17 +189,21 @@ class PracticeSetupScreen extends ConsumerWidget {
             const SizedBox(height: 18),
             _SectionCard(
               title: 'Question timing',
-              child: Column(
-                children: QuestionTiming.values.map((timing) {
-                  return RadioListTile<QuestionTiming>(
-                    title: Text(timing.label),
-                    value: timing,
-                    groupValue: draft.questionTiming,
-                    onChanged: (val) => val != null ? notifier.setQuestionTiming(val) : null,
-                    contentPadding: EdgeInsets.zero,
-                    activeColor: colors.primaryAccent,
-                  );
-                }).toList(),
+              child: RadioGroup<QuestionTiming>(
+                groupValue: draft.questionTiming,
+                onChanged: (value) {
+                  if (value != null) notifier.setQuestionTiming(value);
+                },
+                child: Column(
+                  children: QuestionTiming.values.map((timing) {
+                    return RadioListTile<QuestionTiming>(
+                      title: Text(timing.label),
+                      value: timing,
+                      contentPadding: EdgeInsets.zero,
+                      activeColor: colors.primaryAccent,
+                    );
+                  }).toList(),
+                ),
               ),
             ),
             const SizedBox(height: 18),
@@ -241,13 +245,17 @@ class PracticeSetupScreen extends ConsumerWidget {
                               padding: const EdgeInsets.symmetric(vertical: 14),
                               selected: selected,
                               elevated: selected,
-                              onTap: () => notifier.setDuration(Duration(minutes: minutes)),
+                              onTap: () => notifier.setDuration(
+                                Duration(minutes: minutes),
+                              ),
                               child: Center(
                                 child: Text(
                                   '$minutes min',
                                   style: TextStyle(
                                     fontWeight: FontWeight.w700,
-                                    color: selected ? colors.primaryAccent : colors.textPrimary,
+                                    color: selected
+                                        ? colors.primaryAccent
+                                        : colors.textPrimary,
                                   ),
                                 ),
                               ),
@@ -260,7 +268,11 @@ class PracticeSetupScreen extends ConsumerWidget {
                           padding: const EdgeInsets.symmetric(horizontal: 4),
                           child: StageCard(
                             padding: const EdgeInsets.symmetric(vertical: 14),
-                            selected: ![5, 10, 15].contains(draft.duration.inMinutes),
+                            selected: ![
+                              5,
+                              10,
+                              15,
+                            ].contains(draft.duration.inMinutes),
                             onTap: () async {
                               final controller = TextEditingController(
                                 text: draft.duration.inMinutes.toString(),
@@ -285,7 +297,9 @@ class PracticeSetupScreen extends ConsumerWidget {
                                     ),
                                     TextButton(
                                       onPressed: () {
-                                        final val = int.tryParse(controller.text);
+                                        final val = int.tryParse(
+                                          controller.text,
+                                        );
                                         Navigator.pop(context, val);
                                       },
                                       child: const Text('OK'),
@@ -294,7 +308,9 @@ class PracticeSetupScreen extends ConsumerWidget {
                                 ),
                               );
                               if (minutes != null && minutes > 0) {
-                                notifier.setDuration(Duration(minutes: minutes));
+                                notifier.setDuration(
+                                  Duration(minutes: minutes),
+                                );
                               }
                             },
                             child: Center(
@@ -302,7 +318,12 @@ class PracticeSetupScreen extends ConsumerWidget {
                                 'Custom',
                                 style: TextStyle(
                                   fontWeight: FontWeight.w700,
-                                  color: ![5, 10, 15].contains(draft.duration.inMinutes)
+                                  color:
+                                      ![
+                                        5,
+                                        10,
+                                        15,
+                                      ].contains(draft.duration.inMinutes)
                                       ? colors.primaryAccent
                                       : colors.textPrimary,
                                 ),
@@ -319,7 +340,10 @@ class PracticeSetupScreen extends ConsumerWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 4),
                       child: Text(
                         'Selected: ${draft.duration.inMinutes} minutes',
-                        style: TextStyle(color: colors.primaryAccent, fontWeight: FontWeight.w600),
+                        style: TextStyle(
+                          color: colors.primaryAccent,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ],
@@ -381,14 +405,20 @@ class PracticeSetupScreen extends ConsumerWidget {
                       const SizedBox(width: 6),
                       Text(
                         'Provide a description or upload a document to start',
-                        style: TextStyle(fontSize: 12, color: colors.danger, fontWeight: FontWeight.w500),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colors.danger,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ],
                   ),
                 ),
               GradientButton(
                 label: 'Prepare session',
-                onPressed: draft.isValid ? () => _onPrepareSession(context, ref) : null,
+                onPressed: draft.isValid
+                    ? () => _onPrepareSession(context, ref)
+                    : null,
               ),
             ],
           ),
@@ -594,13 +624,13 @@ class _UploadMaterialCard extends StatelessWidget {
           Row(
             children: [
               Icon(
-                fileName != null ? _iconForFile(fileName!) : Icons.upload_file_rounded,
+                fileName != null
+                    ? _iconForFile(fileName!)
+                    : Icons.upload_file_rounded,
                 color: colors.primaryAccent,
               ),
               const SizedBox(width: 12),
-              Expanded(
-                child: _buildLabel(context, colors),
-              ),
+              Expanded(child: _buildLabel(context, colors)),
               if (uploadStatus == UploadStatus.uploading ||
                   uploadStatus == UploadStatus.analyzing)
                 _buildProgressIndicator(colors),
@@ -619,12 +649,17 @@ class _UploadMaterialCard extends StatelessWidget {
             const SizedBox(height: 10),
             Text(
               'Presentation uploaded, but analysis is not ready.',
-              style: TextStyle(fontSize: 12, color: colors.textMuted, fontStyle: FontStyle.italic),
+              style: TextStyle(
+                fontSize: 12,
+                color: colors.textMuted,
+                fontStyle: FontStyle.italic,
+              ),
             ),
           ],
 
           // Context summary when ready
-          if (uploadStatus == UploadStatus.ready && presentationSummary != null) ...[
+          if (uploadStatus == UploadStatus.ready &&
+              presentationSummary != null) ...[
             const SizedBox(height: 14),
             _PresentationContextSummary(
               fileName: fileName ?? '',
@@ -720,10 +755,7 @@ class _UploadMaterialCard extends StatelessWidget {
   }
 
   Widget _buildUploadButton(BuildContext context) {
-    return TextButton(
-      onPressed: onTap,
-      child: const Text('Upload'),
-    );
+    return TextButton(onPressed: onTap, child: const Text('Upload'));
   }
 
   Widget _buildActionButtons(BuildContext context) {
@@ -731,10 +763,7 @@ class _UploadMaterialCard extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (uploadStatus == UploadStatus.failed)
-          TextButton(
-            onPressed: onTap,
-            child: const Text('Retry'),
-          ),
+          TextButton(onPressed: onTap, child: const Text('Retry')),
         TextButton(
           onPressed: onTap,
           child: Text(
@@ -746,7 +775,9 @@ class _UploadMaterialCard extends StatelessWidget {
             onPressed: onRemove,
             child: Text(
               'Remove',
-              style: TextStyle(color: Theme.of(context).extension<AppColors>()!.danger),
+              style: TextStyle(
+                color: Theme.of(context).extension<AppColors>()!.danger,
+              ),
             ),
           ),
       ],
@@ -771,10 +802,7 @@ class _DurationPicker extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: TextStyle(fontSize: 12, color: colors.textMuted),
-        ),
+        Text(label, style: TextStyle(fontSize: 12, color: colors.textMuted)),
         const SizedBox(height: 6),
         InkWell(
           onTap: () async {
@@ -831,7 +859,11 @@ class _DurationPicker extends StatelessWidget {
                     color: colors.textPrimary,
                   ),
                 ),
-                Icon(Icons.timer_outlined, size: 18, color: colors.primaryAccent),
+                Icon(
+                  Icons.timer_outlined,
+                  size: 18,
+                  color: colors.primaryAccent,
+                ),
               ],
             ),
           ),
@@ -858,10 +890,12 @@ class _PresentationContextSummary extends StatefulWidget {
   final List<String> questionAreas;
 
   @override
-  State<_PresentationContextSummary> createState() => _PresentationContextSummaryState();
+  State<_PresentationContextSummary> createState() =>
+      _PresentationContextSummaryState();
 }
 
-class _PresentationContextSummaryState extends State<_PresentationContextSummary> {
+class _PresentationContextSummaryState
+    extends State<_PresentationContextSummary> {
   bool _isExpanded = false;
 
   @override
@@ -880,7 +914,11 @@ class _PresentationContextSummaryState extends State<_PresentationContextSummary
         children: [
           Row(
             children: [
-              Icon(Icons.auto_awesome_rounded, size: 18, color: colors.primaryAccent),
+              Icon(
+                Icons.auto_awesome_rounded,
+                size: 18,
+                color: colors.primaryAccent,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -898,19 +936,31 @@ class _PresentationContextSummaryState extends State<_PresentationContextSummary
             const SizedBox(height: 4),
             Text(
               widget.fileName,
-              style: TextStyle(fontSize: 11, color: colors.textMuted, fontWeight: FontWeight.w500),
+              style: TextStyle(
+                fontSize: 11,
+                color: colors.textMuted,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ],
           const SizedBox(height: 10),
           Text(
             widget.summary,
-            style: TextStyle(fontSize: 12.5, color: colors.textSecondary, height: 1.4),
+            style: TextStyle(
+              fontSize: 12.5,
+              color: colors.textSecondary,
+              height: 1.4,
+            ),
           ),
           if (widget.topics.isNotEmpty) ...[
             const SizedBox(height: 12),
             Text(
               'Topics:',
-              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: colors.textMuted),
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: colors.textMuted,
+              ),
             ),
             const SizedBox(height: 6),
             Wrap(
@@ -918,15 +968,24 @@ class _PresentationContextSummaryState extends State<_PresentationContextSummary
               runSpacing: 6,
               children: widget.topics.take(3).map((topic) {
                 return Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: colors.primaryAccent.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: colors.primaryAccent.withValues(alpha: 0.3)),
+                    border: Border.all(
+                      color: colors.primaryAccent.withValues(alpha: 0.3),
+                    ),
                   ),
                   child: Text(
                     topic,
-                    style: TextStyle(fontSize: 11.5, color: colors.primaryAccent, fontWeight: FontWeight.w600),
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: colors.primaryAccent,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 );
               }).toList(),
@@ -934,7 +993,8 @@ class _PresentationContextSummaryState extends State<_PresentationContextSummary
           ],
 
           // Expandable section: What the AI found
-          if (widget.keyFacts.isNotEmpty || widget.questionAreas.isNotEmpty) ...[
+          if (widget.keyFacts.isNotEmpty ||
+              widget.questionAreas.isNotEmpty) ...[
             const SizedBox(height: 12),
             InkWell(
               onTap: () => setState(() => _isExpanded = !_isExpanded),
@@ -953,7 +1013,9 @@ class _PresentationContextSummaryState extends State<_PresentationContextSummary
                     ),
                     const SizedBox(width: 4),
                     Icon(
-                      _isExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                      _isExpanded
+                          ? Icons.keyboard_arrow_up_rounded
+                          : Icons.keyboard_arrow_down_rounded,
                       size: 18,
                       color: colors.secondaryAccent,
                     ),
@@ -966,7 +1028,11 @@ class _PresentationContextSummaryState extends State<_PresentationContextSummary
               if (widget.keyFacts.isNotEmpty) ...[
                 Text(
                   'Key Facts:',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: colors.textMuted),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: colors.textMuted,
+                  ),
                 ),
                 const SizedBox(height: 4),
                 ...widget.keyFacts.map(
@@ -975,9 +1041,21 @@ class _PresentationContextSummaryState extends State<_PresentationContextSummary
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('• ', style: TextStyle(color: colors.primaryAccent, fontSize: 12)),
+                        Text(
+                          '• ',
+                          style: TextStyle(
+                            color: colors.primaryAccent,
+                            fontSize: 12,
+                          ),
+                        ),
                         Expanded(
-                          child: Text(fact, style: TextStyle(fontSize: 11.5, color: colors.textSecondary)),
+                          child: Text(
+                            fact,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: colors.textSecondary,
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -988,7 +1066,11 @@ class _PresentationContextSummaryState extends State<_PresentationContextSummary
                 const SizedBox(height: 8),
                 Text(
                   'Likely Question Areas:',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: colors.textMuted),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: colors.textMuted,
+                  ),
                 ),
                 const SizedBox(height: 4),
                 ...widget.questionAreas.map(
@@ -997,9 +1079,21 @@ class _PresentationContextSummaryState extends State<_PresentationContextSummary
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('• ', style: TextStyle(color: colors.secondaryAccent, fontSize: 12)),
+                        Text(
+                          '• ',
+                          style: TextStyle(
+                            color: colors.secondaryAccent,
+                            fontSize: 12,
+                          ),
+                        ),
                         Expanded(
-                          child: Text(area, style: TextStyle(fontSize: 11.5, color: colors.textSecondary)),
+                          child: Text(
+                            area,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: colors.textSecondary,
+                            ),
+                          ),
                         ),
                       ],
                     ),
