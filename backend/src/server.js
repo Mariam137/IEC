@@ -3,6 +3,8 @@ const cors = require('cors');
 const dotenv = require('dotenv');
 const path = require('path');
 const fs = require('fs');
+const { WebSocketServer } = require('ws');
+const { createClient } = require('@deepgram/sdk');
 
 // Load environment variables from .env file
 dotenv.config({ path: path.join(__dirname, '../.env') });
@@ -45,8 +47,99 @@ app.use('/api', transcriptionRoutes);
 // Error handling middleware
 app.use(require('./middleware/errorHandler'));
 
+// Create HTTP server and WebSocket server
+const server = require('http').createServer(app);
+const wss = new WebSocketServer({ server: server, path: '/live-transcribe' });
+
+wss.on('connection', (ws, request) => {
+  console.log('Flutter WebSocket connected');
+
+  // Extract language from query parameter
+  const urlParams = new URLSearchParams(request.url.split('?')[1]);
+  const languageParam = urlParams.get('language') || 'english';
+  
+  // Map language parameter to Deepgram language code
+  const languageMap = {
+    'english': 'en',
+    'arabic': 'ar-AE'
+  };
+  const deepgramLanguage = languageMap[languageParam] || 'en';
+
+  console.log(`Deepgram WebSocket connecting with language: ${deepgramLanguage}`);
+
+  // Create Deepgram client
+  const deepgram = createClient(process.env.DEEPGRAM_API_KEY);
+
+  // Open a connection to Deepgram
+  const deepgramConnection = deepgram.listen.live({
+    model: 'nova-3',
+    language: deepgramLanguage,
+    encoding: 'linear16',
+    sample_rate: 16000,
+    channels: 1,
+    interim_results: true,
+    punctuate: true,
+    smart_format: true,
+    endpointing: 300
+  });
+
+  deepgramConnection.on('open', () => {
+    console.log('Deepgram WebSocket connected');
+  });
+
+  deepgramConnection.on('close', () => {
+    console.log('Deepgram WebSocket closed');
+  });
+
+  deepgramConnection.on('error', (error) => {
+    console.error('Deepgram error:', error);
+    ws.send(JSON.stringify({ type: 'error', message: error.message }));
+  });
+
+  deepgramConnection.on('transcriptReceived', (data) => {
+    console.log('Deepgram result type:', typeof data);
+    try {
+      const parsedData = typeof data === 'string' ? JSON.parse(data) : data;
+      ws.send(JSON.stringify(parsedData));
+    } catch (e) {
+      console.error('Error processing Deepgram result:', e);
+    }
+  });
+
+  // Handle messages from Flutter (audio chunks)
+  ws.on('message', (message) => {
+    // Log number of audio bytes received without logging the actual audio content
+    if (Buffer.isBuffer(message)) {
+      console.log(`Received ${message.length} audio bytes from Flutter`);
+      // Forward the audio data to Deepgram
+      if (deepgramConnection.getReadyState() === deepgramConnection.OPEN) {
+        deepgramConnection.send(message);
+      }
+    }
+  });
+
+  // Handle Flutter WebSocket disconnection
+  ws.on('close', () => {
+    console.log('Flutter WebSocket disconnected');
+    // Close the Deepgram connection
+    if (deepgramConnection.getReadyState() === deepgramConnection.OPEN) {
+      deepgramConnection.finish();
+    }
+  });
+
+  // Handle Flutter WebSocket errors
+  ws.on('error', (error) => {
+    console.error('Flutter WebSocket error:', error);
+    // Close the Deepgram connection
+    if (deepgramConnection.getReadyState() === deepgramConnection.OPEN) {
+      deepgramConnection.finish();
+    }
+  });
+});
+
 // Start server
-app.listen(PORT, () => {
+server.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
   console.log(`Health check: http://localhost:${PORT}/health`);
+  console.log(`Live transcription WebSocket: ws://localhost:${PORT}/live-transcribe`);
 });

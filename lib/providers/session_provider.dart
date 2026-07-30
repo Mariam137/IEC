@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:speech_to_text/speech_to_text.dart' as stt;
 
+import '../controllers/recording_controller.dart';
 import '../models/practice_session.dart';
 import '../models/pressure_event.dart';
 import '../services/mock_analysis_service.dart';
@@ -26,6 +28,9 @@ class LiveSessionState {
     this.attemptNumber = 1,
     this.sessionEnded = false,
     this.retryFinished = false,
+    this.speechStatus = '',
+    this.finalTranscript = '',
+    this.interimTranscript = '',
   });
 
   final PracticeSession session;
@@ -43,6 +48,9 @@ class LiveSessionState {
   final int attemptNumber;
   final bool sessionEnded;
   final bool retryFinished;
+  final String speechStatus;
+  final String finalTranscript;
+  final String interimTranscript;
 
   LiveSessionState copyWith({
     Duration? elapsed,
@@ -60,6 +68,9 @@ class LiveSessionState {
     int? attemptNumber,
     bool? sessionEnded,
     bool? retryFinished,
+    String? speechStatus,
+    String? finalTranscript,
+    String? interimTranscript,
   }) {
     return LiveSessionState(
       session: session,
@@ -77,6 +88,9 @@ class LiveSessionState {
       attemptNumber: attemptNumber ?? this.attemptNumber,
       sessionEnded: sessionEnded ?? this.sessionEnded,
       retryFinished: retryFinished ?? this.retryFinished,
+      speechStatus: speechStatus ?? this.speechStatus,
+      finalTranscript: finalTranscript ?? this.finalTranscript,
+      interimTranscript: interimTranscript ?? this.interimTranscript,
     );
   }
 }
@@ -91,7 +105,14 @@ class LiveSessionNotifier extends StateNotifier<LiveSessionState?> {
   final MockAnalysisService _analysisService;
 
   Timer? _ticker;
-  int _transcriptIndex = 0;
+
+  // On-device live speech recognition (no WebSocket, no audio recorder)
+  final stt.SpeechToText _speech = stt.SpeechToText();
+  bool _speechInitialized = false;
+  bool _sessionActive = false;
+  bool _isListening = false;
+  Timer? _restartTimer;
+  String? _selectedLocaleId;
 
   void start(PracticeSession session) {
     _ticker?.cancel();
@@ -99,38 +120,173 @@ class LiveSessionNotifier extends StateNotifier<LiveSessionState?> {
       session.type,
       session.language,
     );
-    final lines = _interviewService.transcriptLinesFor(session.language);
-    _transcriptIndex = 0;
+
+    // Clear previous transcript and mark the session active
+    _sessionActive = true;
+    isSpeechRecognitionActive = true;
     state = LiveSessionState(
       session: session,
       currentQuestion: question,
-      transcriptLines: [lines.first],
+      transcriptLines: const [],
       metrics: _analysisService.baselineMetrics(),
+      speechStatus: 'Preparing microphone…',
+      finalTranscript: '',
+      interimTranscript: '',
     );
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) => _tick(lines));
+
+    // Start native on-device speech recognition
+    _initSpeech();
+
+    // Start the timer for the pressure event (no transcript is generated here)
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) => _tickForPressure());
   }
 
-  void _tick(List<String> lines) {
+  void _tickForPressure() {
     final current = state;
     if (current == null || current.isPaused || current.sessionEnded) return;
 
     final elapsed = current.elapsed + const Duration(seconds: 1);
-    var transcriptLines = current.transcriptLines;
-
-    if (elapsed.inSeconds % 4 == 0 && _transcriptIndex < lines.length - 1) {
-      _transcriptIndex++;
-      transcriptLines = [...transcriptLines, lines[_transcriptIndex]];
-    }
 
     state = current.copyWith(
       elapsed: elapsed,
-      transcriptLines: transcriptLines,
     );
 
     // Auto-trigger the pressure event around the 11 second mark.
     if (!current.pressureEventFired && elapsed.inSeconds >= 11) {
       triggerPressureEvent();
     }
+  }
+
+  /// Initialize the single reusable SpeechToText instance, pick an English
+  /// locale installed on the device, then start listening.
+  Future<void> _initSpeech() async {
+    try {
+      if (!_speechInitialized) {
+        final available = await _speech.initialize(
+          onStatus: _onSpeechStatus,
+          onError: _onSpeechError,
+          debugLogging: true,
+        );
+        _speechInitialized = true;
+
+        if (!available) {
+          _setStatus('Speech recognition unavailable');
+          return;
+        }
+
+        // Pick an installed English locale: prefer en_US, then en_GB,
+        // otherwise the first locale starting with "en".
+        final locales = await _speech.locales();
+        stt.LocaleName? chosen;
+        for (final l in locales) {
+          if (l.localeId == 'en_US') { chosen = l; break; }
+        }
+        if (chosen == null) {
+          for (final l in locales) {
+            if (l.localeId == 'en_GB') { chosen = l; break; }
+          }
+        }
+        chosen ??= locales.cast<stt.LocaleName?>().firstWhere(
+              (l) => l!.localeId.startsWith('en'),
+              orElse: () => locales.isNotEmpty ? locales.first : null,
+            );
+        if (chosen == null) {
+          _setStatus('Speech recognition unavailable');
+          return;
+        }
+        _selectedLocaleId = chosen.localeId;
+        print('[STT] Selected locale: $_selectedLocaleId (${chosen.name})');
+      }
+
+      _startListening();
+    } catch (e) {
+      print('[STT] init error: $e');
+      _setStatus('Speech recognition error');
+    }
+  }
+
+  void _startListening() {
+    if (!_sessionActive || _isListening || !_speechInitialized) return;
+    _isListening = true;
+
+    _speech.listen(
+      onResult: _onSpeechResult,
+      partialResults: true,
+      cancelOnError: false,
+      listenMode: stt.ListenMode.dictation,
+      localeId: _selectedLocaleId,
+    );
+
+    _setStatus('Listening…');
+  }
+
+  void _onSpeechResult(stt.SpeechRecognitionResult result) {
+    final words = result.recognizedWords.trim();
+    if (words.isEmpty) return; // Silence / empty partials produce nothing.
+
+    final current = state;
+    if (current == null || current.sessionEnded) return;
+
+    // speech_to_text returns cumulative recognizedWords for the current
+    // utterance, so we replace the interim line rather than appending.
+    // When a result is final, append it to the accumulated final transcript.
+    if (result.finalResult) {
+      final combined = current.finalTranscript.isEmpty
+          ? words
+          : '${current.finalTranscript} $words';
+      state = current.copyWith(
+        finalTranscript: combined,
+        interimTranscript: '',
+        transcriptLines: [combined],
+      );
+    } else {
+      final combined = current.finalTranscript.isEmpty
+          ? words
+          : '${current.finalTranscript} $words';
+      state = current.copyWith(
+        interimTranscript: words,
+        transcriptLines: [combined],
+      );
+    }
+  }
+
+  void _onSpeechStatus(String status) {
+    print('[STT] status: $status');
+    if (!_sessionActive) return;
+
+    // Android stops recognition after a pause; restart automatically.
+    if (status == 'done' || status == 'notListening') {
+      _isListening = false;
+      _restartTimer?.cancel();
+      _restartTimer = Timer(const Duration(milliseconds: 300), () {
+        if (_sessionActive && !_isListening) _startListening();
+      });
+    }
+  }
+
+  void _onSpeechError(dynamic error) {
+    print('[STT] error: $error');
+    _isListening = false;
+    if (!_sessionActive) return;
+
+    final message = error?.errorMsg?.toString() ?? '';
+    if (message.contains('permission')) {
+      _setStatus('Microphone permission denied');
+      return; // Do not auto-restart without permission.
+    }
+    _setStatus('Speech recognition error');
+
+    // With cancelOnError: false, still attempt to resume after a short delay.
+    _restartTimer?.cancel();
+    _restartTimer = Timer(const Duration(milliseconds: 300), () {
+      if (_sessionActive && !_isListening) _startListening();
+    });
+  }
+
+  void _setStatus(String status) {
+    final current = state;
+    if (current == null) return;
+    state = current.copyWith(speechStatus: status);
   }
 
   void togglePause() {
@@ -197,6 +353,38 @@ class LiveSessionNotifier extends StateNotifier<LiveSessionState?> {
       currentCue: null,
       clearCue: true,
     );
+    
+    // Reset transcript for retry
+    state = state!.copyWith(
+      finalTranscript: '',
+      interimTranscript: '',
+      transcriptLines: const [],
+    );
+  }
+
+  /// Stop recognition, cancel restart timers, mark session inactive.
+  void _cleanupLiveTranscription() {
+    _sessionActive = false;
+    _isListening = false;
+    isSpeechRecognitionActive = false;
+    _restartTimer?.cancel();
+    _restartTimer = null;
+    _speech.stop();
+  }
+
+  /// End the live session and clean up resources
+  void endSession() {
+    final current = state;
+    if (current == null) return;
+    
+    // Clean up live transcription resources
+    _cleanupLiveTranscription();
+    
+    // Cancel the ticker
+    _ticker?.cancel();
+    
+    // Update session state
+    state = current.copyWith(sessionEnded: true);
   }
 
   void finishRetryAttempt() {
@@ -212,13 +400,6 @@ class LiveSessionNotifier extends StateNotifier<LiveSessionState?> {
     state = current.copyWith(breakpointDetected: false);
   }
 
-  void endSession() {
-    _ticker?.cancel();
-    final current = state;
-    if (current == null) return;
-    state = current.copyWith(sessionEnded: true);
-  }
-
   void clear() {
     _ticker?.cancel();
     state = null;
@@ -226,7 +407,11 @@ class LiveSessionNotifier extends StateNotifier<LiveSessionState?> {
 
   @override
   void dispose() {
+    _sessionActive = false;
+    isSpeechRecognitionActive = false;
+    _restartTimer?.cancel();
     _ticker?.cancel();
+    _speech.cancel();
     super.dispose();
   }
 }

@@ -102,7 +102,10 @@ class _LiveSessionScreenState extends ConsumerState<LiveSessionScreen> {
                           recordingState: recordingState,
                         ),
                         const SizedBox(height: 16),
-                        _TranscriptPanel(lines: liveState.transcriptLines),
+                        _TranscriptPanel(
+                          lines: liveState.transcriptLines,
+                          status: liveState.speechStatus,
+                        ),
                         const SizedBox(height: 16),
                         Wrap(
                           spacing: 10,
@@ -405,8 +408,9 @@ class _VideoArea extends ConsumerWidget {
 }
 
 class _TranscriptPanel extends StatelessWidget {
-  const _TranscriptPanel({required this.lines});
+  const _TranscriptPanel({required this.lines, this.status = ''});
   final List<String> lines;
+  final String status;
 
   @override
   Widget build(BuildContext context) {
@@ -422,24 +426,51 @@ class _TranscriptPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Live transcript',
-            style: Theme.of(context).textTheme.titleMedium,
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Live transcript',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              if (status.isNotEmpty)
+                Text(
+                  status,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: status.contains('Error') || status.contains('Error')
+                        ? colors.danger
+                        : status.contains('Connected') || status.contains('Listening')
+                            ? colors.success
+                            : colors.textMuted,
+                  ),
+                ),
+            ],
           ),
           const SizedBox(height: 10),
-          ...lines.map(
-            (line) => Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Text(
-                line,
-                style: TextStyle(
-                  fontSize: 13,
-                  color: colors.textSecondary,
-                  height: 1.4,
+          if (lines.isEmpty && status.contains('Listening'))
+            Text(
+              'Speak now...',
+              style: TextStyle(
+                fontStyle: FontStyle.italic,
+                fontSize: 13,
+                color: colors.textMuted,
+              ),
+            )
+          else
+            ...lines.map(
+              (line) => Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(
+                  line,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: colors.textSecondary,
+                    height: 1.4,
+                  ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );

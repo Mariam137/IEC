@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../core/theme/theme_extensions.dart';
+import '../../models/practice_session.dart';
 import '../../models/recorded_session.dart';
+import '../../services/transcription_service.dart';
 
 class RecordingReviewScreen extends ConsumerStatefulWidget {
   const RecordingReviewScreen({
@@ -29,6 +31,13 @@ class _RecordingReviewScreenState extends ConsumerState<RecordingReviewScreen> {
   bool _isPlaying = false;
   bool _isLoading = true;
   bool _hasError = false;
+  
+  // Transcription state - ensure everything starts fresh
+  bool _isTranscribing = false;
+  bool _transcriptionCompleted = false;
+  String? _transcriptText;
+  String? _transcriptionError;
+  bool _showTranscript = false;
 
   @override
   void initState() {
@@ -304,28 +313,134 @@ class _RecordingReviewScreenState extends ConsumerState<RecordingReviewScreen> {
 
   Widget _buildControls(BuildContext context) {
     final colors = context.colors;
-    return Row(
+    return Column(
       children: [
-        Expanded(
-          flex: 1,
-          child: OutlinedButton.icon(
-            onPressed: _showDeleteConfirmation,
-            icon: const Icon(Icons.delete_outline),
-            label: const Text('Delete'),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: colors.danger,
-              side: BorderSide(color: colors.danger),
+        // Transcription button row
+        Row(
+          children: [
+            Expanded(
+              child: _isTranscribing
+                  ? Container(
+                      height: 48,
+                      alignment: Alignment.center,
+                      child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                          SizedBox(width: 12),
+                          Text('Transcribing...'),
+                        ],
+                      ),
+                    )
+                  : _transcriptionCompleted
+                      ? Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: _startTranscription,
+                                icon: const Icon(Icons.refresh),
+                                label: const Text('Retry'),
+                              ),
+                            ),
+                          ],
+                        )
+                      : _transcriptionError != null
+                          ? Row(
+                              children: [
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    onPressed: _showRetryDialog,
+                                    icon: const Icon(Icons.warning),
+                                    label: const Text('Retry'),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: colors.danger,
+                                      side: BorderSide(color: colors.danger),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            )
+                          : ElevatedButton.icon(
+                              onPressed: _startTranscription,
+                              icon: const Icon(Icons.text_fields),
+                              label: const Text('Generate Transcript'),
+                            ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        // Transcript display area
+        if (_transcriptText != null && _showTranscript)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              border: Border.all(color: colors.border),
+              borderRadius: BorderRadius.circular(8),
+              color: colors.surface,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Transcript',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () {
+                        setState(() {
+                          _showTranscript = false;
+                        });
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  _transcriptText!,
+                  style: TextStyle(color: colors.textPrimary),
+                ),
+              ],
             ),
           ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          flex: 2,
-          child: ElevatedButton.icon(
-            onPressed: widget.onSaveAndContinue,
-            icon: const Icon(Icons.check_circle_outline),
-            label: const Text('Save & Continue'),
-          ),
+        const SizedBox(height: 12),
+        // Original delete/save buttons
+        Row(
+          children: [
+            Expanded(
+              flex: 1,
+              child: OutlinedButton.icon(
+                onPressed: _showDeleteConfirmation,
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('Delete'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: colors.danger,
+                  side: BorderSide(color: colors.danger),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              flex: 2,
+              child: ElevatedButton.icon(
+                onPressed: widget.onSaveAndContinue,
+                icon: const Icon(Icons.check_circle_outline),
+                label: const Text('Save & Continue'),
+              ),
+            ),
+          ],
         ),
       ],
     );
@@ -387,6 +502,117 @@ class _RecordingReviewScreenState extends ConsumerState<RecordingReviewScreen> {
               foregroundColor: Theme.of(context).colorScheme.error,
             ),
             child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Starts the transcription process
+  Future<void> _startTranscription() async {
+    if (_isTranscribing) return; // Prevent multiple simultaneous requests
+
+    // Reset previous states completely
+    setState(() {
+      _isTranscribing = true;
+      _transcriptionCompleted = false;
+      _transcriptText = null;
+      _transcriptionError = null;
+      _showTranscript = false;
+    });
+
+    try {
+      // Validate that the video file exists
+      final videoFile = File(widget.recordedSession.localVideoPath);
+      if (!await videoFile.exists()) {
+        throw TranscriptionException('Recording file does not exist');
+      }
+
+      // Determine language mode based on the session
+      final languageMode = widget.recordedSession.language == PracticeLanguage.arabic 
+          ? 'arabic' 
+          : 'english';
+
+      // Create transcription service and call the backend
+      final service = TranscriptionService();
+      final response = await service.transcribeFile(
+        widget.recordedSession.localVideoPath,
+        languageMode,
+      );
+
+      // Check if no speech was detected
+      if (!response.success && response.fullText.isEmpty) {
+        // Update state with no speech message
+        setState(() {
+          _transcriptText = 'No speech was detected. Please record again and speak clearly.';
+          _transcriptionCompleted = true;
+          _isTranscribing = false;
+          _showTranscript = true;
+        });
+      } else {
+        // Update state with successful transcription
+        setState(() {
+          _transcriptText = response.fullText;
+          _transcriptionCompleted = true;
+          _isTranscribing = false;
+          _showTranscript = true;
+        });
+      }
+    } catch (e) {
+      // Handle errors
+      String errorMessage = 'Failed to transcribe recording';
+      if (e is TranscriptionException) {
+        errorMessage = e.message;
+      } else {
+        errorMessage = e.toString();
+      }
+
+      setState(() {
+        _transcriptionError = errorMessage;
+        _isTranscribing = false;
+      });
+    }
+  }
+
+  /// Shows the transcription result in a dialog
+  void _showTranscriptDialog() {
+    if (_transcriptText == null) return;
+
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Transcript'),
+        content: SingleChildScrollView(
+          child: Text(_transcriptText!),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Shows a retry confirmation dialog when transcription fails
+  void _showRetryDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Transcription Failed'),
+        content: Text(_transcriptionError ?? 'Unknown error occurred'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.of(context).pop();
+              _startTranscription();
+            },
+            child: const Text('Retry'),
           ),
         ],
       ),

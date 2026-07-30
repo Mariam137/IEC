@@ -7,6 +7,10 @@ import '../models/recorded_session.dart';
 import '../repositories/recording_repository.dart';
 import '../services/camera_service.dart';
 
+/// Global flag: true while on-device speech recognition is using the
+/// microphone. Video recording (which captures audio) must not start then.
+bool isSpeechRecognitionActive = false;
+
 class RecordingState {
   final RecordingStatus status;
   final Duration elapsed;
@@ -109,6 +113,15 @@ class RecordingController extends StateNotifier<RecordingState> {
 
   void startRecording() async {
     if (state.status == RecordingStatus.recording) return;
+
+    // Live sessions use on-device speech recognition which needs exclusive
+    // access to the microphone — never record video (with audio) there.
+    if (isSpeechRecognitionActive) {
+      state = state.copyWith(
+        errorMessage: 'Recording is disabled while live transcription is active',
+      );
+      return;
+    }
 
     try {
       state = state.copyWith(status: RecordingStatus.recording);

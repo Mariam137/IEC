@@ -56,6 +56,14 @@ dependencies:
   path_provider: ^2.1.4
   path: ^1.9.0
   permission_handler: ^11.1.0
+  http: ^1.2.2
+  http_parser: ^4.0.0
+  
+  # Native on-device speech recognition for live transcript
+  speech_to_text: ^7.3.0
+
+  # WebSocket communication (legacy, unused)
+  web_socket_channel: ^3.0.2
 
 dev_dependencies:
   flutter_test:

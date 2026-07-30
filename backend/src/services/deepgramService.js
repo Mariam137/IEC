@@ -77,9 +77,49 @@ const transcribeAudio = async (filePath, languageMode) => {
     const alternative = alternatives[0];
     const fullText = alternative.transcript || '';
     
-    // If transcript is empty, throw an error
-    if (!fullText.trim()) {
-      throw new Error('Empty transcription received from Deepgram API');
+    // Process words for confidence analysis
+    let words = [];
+    if (alternative.words) {
+      words = alternative.words.map(word => ({
+        word: word.word,
+        startSeconds: word.start,
+        endSeconds: word.end,
+        confidence: word.confidence || null
+      }));
+    }
+
+    // Check for reliable speech based on confidence and word count
+    const MIN_RELIABLE_WORDS = 2;
+    const CONFIDENCE_THRESHOLD = 0.65; // Application-level threshold
+    
+    // Filter words with confidence above threshold
+    const reliableWords = words.filter(word => 
+      word.confidence !== null && word.confidence >= CONFIDENCE_THRESHOLD
+    );
+    
+    // Calculate average confidence if there are words
+    let avgConfidence = 0;
+    if (words.length > 0) {
+      const totalConfidence = words.reduce((sum, word) => sum + (word.confidence || 0), 0);
+      avgConfidence = totalConfidence / words.length;
+    }
+    
+    // Determine if we have reliable speech
+    const hasReliableSpeech = (
+      fullText.trim() !== '' && 
+      words.length > 0 && 
+      reliableWords.length >= MIN_RELIABLE_WORDS && 
+      avgConfidence >= CONFIDENCE_THRESHOLD
+    );
+    
+    // If no reliable speech detected, return specific error
+    if (!hasReliableSpeech) {
+      return {
+        success: false,
+        code: 'NO_SPEECH',
+        message: 'No reliable speech was detected.',
+        fullText: ''
+      };
     }
 
     // Calculate duration
@@ -141,9 +181,9 @@ const transcribeAudio = async (filePath, languageMode) => {
     }
 
     // Process words
-    let words = [];
+    let processedWords = [];
     if (alternative.words) {
-      words = alternative.words.map(word => ({
+      processedWords = alternative.words.map(word => ({
         word: word.word,
         startSeconds: word.start,
         endSeconds: word.end,
@@ -151,13 +191,14 @@ const transcribeAudio = async (filePath, languageMode) => {
       }));
     }
 
+
     return {
       success: true,
       languageMode: languageMode,
       fullText: fullText,
       durationSeconds: durationSeconds,
       segments: segments,
-      words: words
+      words: processedWords
     };
   } catch (error) {
     // Handle specific Deepgram errors
