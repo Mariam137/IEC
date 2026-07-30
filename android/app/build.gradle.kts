@@ -7,7 +7,8 @@ plugins {
 
 android {
     namespace = "com.stageloop.stageloop"
-    compileSdk = flutter.compileSdkVersion
+    // google_mlkit_pose_detection 0.15.0 is compiled against Android API 36.
+    compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

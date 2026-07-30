@@ -52,6 +52,7 @@ dependencies:
 
   # Camera and video recording
   camera: ^0.12.0+1
+  google_mlkit_pose_detection: ^0.15.0
   video_player: ^2.9.2
   path_provider: ^2.1.4
   path: ^1.9.0
@@ -61,6 +62,9 @@ dependencies:
   
   # Native on-device speech recognition for live transcript
   speech_to_text: ^7.3.0
+
+  # File picker for presentation upload
+  file_picker: ^8.1.6
 
   # WebSocket communication (legacy, unused)
   web_socket_channel: ^3.0.2

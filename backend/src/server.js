@@ -9,15 +9,17 @@ const { createClient } = require('@deepgram/sdk');
 // Load environment variables from .env file
 dotenv.config({ path: path.join(__dirname, '../.env') });
 
-// Verify DEEPGRAM_API_KEY exists
+// Verify required API keys exist
 if (!process.env.DEEPGRAM_API_KEY) {
-  console.error('ERROR: DEEPGRAM_API_KEY is not set in environment variables');
-  process.exit(1);
+  console.warn('WARNING: DEEPGRAM_API_KEY is not set. Transcription will not work.');
+}
+if (!process.env.OPENROUTER_API_KEY) {
+  console.warn('WARNING: OPENROUTER_API_KEY is not set. Presentation upload will not work.');
 }
 
 // Import routes
 const transcriptionRoutes = require('./routes/transcriptionRoutes');
-const interviewRoutes = require('./routes/interviewRoutes');
+const presentationRoutes = require('./routes/presentationRoutes');
 
 // Create uploads directory if it doesn't exist
 const uploadsDir = path.join(__dirname, '../uploads');
@@ -44,7 +46,7 @@ app.get('/health', (req, res) => {
 
 // Routes
 app.use('/api', transcriptionRoutes);
-app.use('/api/interview', interviewRoutes);
+app.use('/api/presentation', presentationRoutes);
 
 // Error handling middleware
 app.use(require('./middleware/errorHandler'));
@@ -139,9 +141,9 @@ wss.on('connection', (ws, request) => {
   });
 });
 
-// Start server
-server.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
+// Start server on all interfaces (0.0.0.0) so devices on LAN (like Android phone) can connect
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`Server running on port ${PORT} (0.0.0.0)`);
   console.log(`Health check: http://localhost:${PORT}/health`);
   console.log(`Live transcription WebSocket: ws://localhost:${PORT}/live-transcribe`);
 });

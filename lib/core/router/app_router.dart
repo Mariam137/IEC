@@ -7,7 +7,7 @@ import '../../features/home/home_screen.dart';
 import '../../features/live_session/live_session_screen.dart';
 import '../../features/onboarding/onboarding_screen.dart';
 import '../../features/practice_setup/practice_setup_screen.dart';
-import '../../features/practice_setup/widgets/camera_test_screen.dart';
+import '../../features/random_topic/random_topic_screen.dart';
 import '../../features/pressure_replay/pressure_replay_screen.dart';
 import '../../features/profile/profile_screen.dart';
 import '../../features/progress/progress_screen.dart';
@@ -25,6 +25,7 @@ class AppRoutes {
   static const progress = '/progress';
   static const profile = '/profile';
   static const practiceSetup = '/practice-setup';
+  static const randomTopicChallenge = '/random-topic';
   static const liveSession = '/live-session';
   static const pressureReplay = '/pressure-replay';
   static const attemptComparison = '/attempt-comparison';
@@ -82,6 +83,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.practiceSetup,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const PracticeSetupScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.randomTopicChallenge,
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const RandomTopicScreen(),
       ),
       GoRoute(
         path: AppRoutes.liveSession,

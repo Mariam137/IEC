@@ -111,6 +111,15 @@ class HistoryNotifier extends StateNotifier<HistoryState> {
     recommendedDrillDescription:
         'Five short questions where the interviewer interrupts and asks '
         'for your individual contribution.',
+    summary: 'You maintained a professional tone throughout the session, especially when faced with skeptical follow-up questions.',
+    strengths: [
+      'Excellent eye contact during challenging questions',
+      'Strong vocal projection and clarity',
+    ],
+    improvements: [
+      'High filler word count ("um", "like") when explaining complex data',
+      'Slightly fast speaking pace under time pressure',
+    ],
   );
 
   void addCompletedSession({

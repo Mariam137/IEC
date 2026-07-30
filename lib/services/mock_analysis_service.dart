@@ -69,7 +69,44 @@ class MockAnalysisService {
     );
   }
 
-  SessionResult buildSessionResult(List<PressureEvent> events) {
+  /// Analyzes the transcript to see if it matches any document topics or facts.
+  /// Returns a matching topic/fact if found, otherwise null.
+  String? findMatchingTopic(String transcript, List<String> topics, List<String> facts) {
+    if (transcript.isEmpty) return null;
+    
+    final lowerTranscript = transcript.toLowerCase();
+    
+    // Check topics first (usually broader)
+    for (final topic in topics) {
+      if (lowerTranscript.contains(topic.toLowerCase())) {
+        return topic;
+      }
+    }
+    
+    // Check key facts
+    for (final fact in facts) {
+      // For facts, we look for key words or partial matches since they can be long
+      final factWords = fact.toLowerCase().split(' ').where((w) => w.length > 4).toList();
+      for (final word in factWords) {
+        if (lowerTranscript.contains(word)) {
+          return fact;
+        }
+      }
+    }
+    
+    return null;
+  }
+
+  /// Generates a personalized follow-up question based on the matched content.
+  String generatePersonalizedQuestion(String matchedContent, bool isTopic) {
+    if (isTopic) {
+      return 'You mentioned "$matchedContent". Could you elaborate on how this specific aspect fits into your overall strategy?';
+    } else {
+      return 'Interesting point about "$matchedContent". What evidence or data do you have to support this specific claim?';
+    }
+  }
+
+  SessionResult buildSessionResult(List<PressureEvent> events, {List<String> transcript = const []}) {
     final recoveryImprovement = events.isEmpty
         ? 0.0
         : events
@@ -100,6 +137,23 @@ class MockAnalysisService {
       recommendedDrillDescription:
           'Five short questions where the interviewer interrupts and asks '
           'for your individual contribution.',
+      summary: 'You maintained a professional tone throughout the session, especially when faced with skeptical follow-up questions. Your recovery time improved significantly after the second interruption.',
+      strengths: const [
+        'Excellent eye contact during challenging questions',
+        'Strong vocal projection and clarity',
+        'Quick recovery from unexpected interruptions',
+      ],
+      improvements: const [
+        'High filler word count ("um", "like") when explaining complex data',
+        'Slightly fast speaking pace under time pressure',
+        'Initial hesitation before answering skeptical follow-ups',
+      ],
+      fullTranscript: transcript.isNotEmpty ? transcript : const [
+        'Interviewer: Welcome. Let\'s start by discussing your experience with data analysis.',
+        'User: Sure, I have worked on several projects involving large datasets...',
+        'Interviewer: But how do you handle data inconsistencies?',
+        'User: Well, I usually start by cleaning the data and then...',
+      ],
     );
   }
 

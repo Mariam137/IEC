@@ -25,8 +25,11 @@ class SessionResultsScreen extends ConsumerWidget {
     final colors = context.colors;
     final sessionState = ref.watch(liveSessionProvider);
     final event = sessionState?.activeEvent;
-    final analysis = MockAnalysisService();
-    final result = analysis.buildSessionResult(event != null ? [event] : []);
+    
+    // Use the real result from session state if available, otherwise fallback to mock
+    final result = sessionState?.finalResult ?? 
+        MockAnalysisService().buildSessionResult(event != null ? [event] : []);
+        
     final history = ref.watch(historyProvider);
     final entriesForType = history.entries
         .where((e) => e.type == sessionState?.session.type)
@@ -49,23 +52,81 @@ class SessionResultsScreen extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Icon(
-                    Icons.emoji_events_rounded,
+                    Icons.auto_awesome_rounded,
                     color: Colors.white,
                     size: 26,
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   const Text(
-                    'Strongest improvement: interruption recovery',
+                    'Session Status',
                     style: TextStyle(
+                      color: Colors.white70,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    result.summary,
+                    style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      height: 1.4,
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 24),
+            const SectionHeader(title: 'What went well'),
+            const SizedBox(height: 12),
+            StageCard(
+              child: Column(
+                children: result.strengths.map((strength) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.check_circle_outline_rounded, color: colors.success, size: 20),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          strength,
+                          style: TextStyle(color: colors.textPrimary, fontSize: 14),
+                        ),
+                      ),
+                    ],
+                  ),
+                )).toList(),
+              ),
+            ),
+            const SizedBox(height: 24),
+            const SectionHeader(title: 'What to improve'),
+            const SizedBox(height: 12),
+            StageCard(
+              child: Column(
+                children: result.improvements.map((improvement) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.trending_up_rounded, color: colors.warning, size: 20),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          improvement,
+                          style: TextStyle(color: colors.textPrimary, fontSize: 14),
+                        ),
+                      ),
+                    ],
+                  ),
+                )).toList(),
+              ),
+            ),
+            const SizedBox(height: 24),
+            const SectionHeader(title: 'Core metrics'),
+            const SizedBox(height: 14),
             GridView.count(
               crossAxisCount: 2,
               shrinkWrap: true,
@@ -84,8 +145,7 @@ class SessionResultsScreen extends ConsumerWidget {
                 ),
                 ResultMetricCard(
                   label: 'Filler words',
-                  beforeValue: '${result.fillerCountBefore}',
-                  value: '${result.fillerCountAfter}',
+                  value: '${result.fillerCountBefore}',
                   icon: Icons.record_voice_over_rounded,
                 ),
                 ResultMetricCard(
@@ -106,76 +166,6 @@ class SessionResultsScreen extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 24),
-            if (sessionState == null ||
-                sessionState.interviewTurns.isEmpty) ...[
-              const SectionHeader(title: 'Interview transcript'),
-              const SizedBox(height: 14),
-              StageCard(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Text(
-                    'No speech was captured during this session.',
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: colors.textMuted,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-            ] else ...[
-              const SectionHeader(title: 'Interview transcript'),
-              const SizedBox(height: 14),
-              ...sessionState.interviewTurns.map(
-                (turn) => Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: StageCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Interviewer',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: colors.textMuted,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          turn.question,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: colors.textPrimary,
-                            height: 1.35,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          'Your answer',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: colors.textMuted,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          turn.answer,
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: colors.textSecondary,
-                            height: 1.45,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
             const SectionHeader(title: 'Breakpoint timeline'),
             const SizedBox(height: 14),
             StageCard(

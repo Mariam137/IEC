@@ -6,7 +6,8 @@ enum PracticeType {
   scholarshipInterview,
   presentation,
   startupPitch,
-  oralExamination;
+  oralExamination,
+  randomTopicChallenge;
 
   String get label {
     switch (this) {
@@ -20,10 +21,14 @@ enum PracticeType {
         return 'Startup Pitch';
       case PracticeType.oralExamination:
         return 'Oral Examination';
+      case PracticeType.randomTopicChallenge:
+        return 'Random Topic Challenge';
     }
   }
 
-  bool get isInterviewLike => this != PracticeType.presentation;
+  bool get isInterviewLike => 
+    this != PracticeType.presentation && 
+    this != PracticeType.randomTopicChallenge;
 }
 
 enum PracticeLanguage {
@@ -76,6 +81,20 @@ enum PressureLevel {
 
 enum SessionStatus { notStarted, inProgress, completed }
 
+enum QuestionTiming {
+  during,
+  atEnd;
+
+  String get label {
+    switch (this) {
+      case QuestionTiming.during:
+        return 'During presentation';
+      case QuestionTiming.atEnd:
+        return 'At the end (Q&A)';
+    }
+  }
+}
+
 /// A user-configured (and eventually completed) training round.
 class PracticeSession {
   const PracticeSession({
@@ -86,6 +105,9 @@ class PracticeSession {
     required this.pressureLevel,
     required this.duration,
     required this.date,
+    this.questionTiming = QuestionTiming.during,
+    this.presentationDuration,
+    this.qaDuration,
     this.status = SessionStatus.notStarted,
     this.selectedCues = const {
       LiveCue.pace,
@@ -102,6 +124,13 @@ class PracticeSession {
     this.audienceType,
     this.presentationOutline,
     this.uploadedFileName,
+    this.presentationDocumentId,
+    this.presentationFilename,
+    this.presentationSummary,
+    this.presentationTopics = const [],
+    this.suggestedQuestionAreas = const [],
+    this.keyFacts = const [],
+    this.presentationReady = false,
   });
 
   final String id;
@@ -111,6 +140,9 @@ class PracticeSession {
   final PressureLevel pressureLevel;
   final Duration duration;
   final DateTime date;
+  final QuestionTiming questionTiming;
+  final Duration? presentationDuration;
+  final Duration? qaDuration;
   final SessionStatus status;
   final Set<LiveCue> selectedCues;
   final List<String> questions;
@@ -123,12 +155,26 @@ class PracticeSession {
   final String? audienceType;
   final String? presentationOutline;
   final String? uploadedFileName;
+  final String? presentationDocumentId;
+  final String? presentationFilename;
+  final String? presentationSummary;
+  final List<String> presentationTopics;
+  final List<String> suggestedQuestionAreas;
+  final List<String> keyFacts;
+  final bool presentationReady;
 
   PracticeSession copyWith({
     SessionStatus? status,
     List<PressureEvent>? breakpointEvents,
     SessionResult? results,
     String? uploadedFileName,
+    String? presentationDocumentId,
+    String? presentationFilename,
+    String? presentationSummary,
+    List<String>? presentationTopics,
+    List<String>? suggestedQuestionAreas,
+    List<String>? keyFacts,
+    bool? presentationReady,
   }) {
     return PracticeSession(
       id: id,
@@ -149,6 +195,13 @@ class PracticeSession {
       audienceType: audienceType,
       presentationOutline: presentationOutline,
       uploadedFileName: uploadedFileName ?? this.uploadedFileName,
+      presentationDocumentId: presentationDocumentId ?? this.presentationDocumentId,
+      presentationFilename: presentationFilename ?? this.presentationFilename,
+      presentationSummary: presentationSummary ?? this.presentationSummary,
+      presentationTopics: presentationTopics ?? this.presentationTopics,
+      suggestedQuestionAreas: suggestedQuestionAreas ?? this.suggestedQuestionAreas,
+      keyFacts: keyFacts ?? this.keyFacts,
+      presentationReady: presentationReady ?? this.presentationReady,
     );
   }
 }

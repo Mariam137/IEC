@@ -123,6 +123,59 @@ class HomeScreen extends ConsumerWidget {
                   _openSetup(context, ref, PracticeType.jobInterview),
             ),
             const SizedBox(height: 28),
+            SectionHeader(
+              title: 'Challenges',
+              subtitle: 'Spontaneous speaking practice',
+            ),
+            const SizedBox(height: 14),
+            StageCard(
+              onTap: () => context.push(AppRoutes.randomTopicChallenge),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: colors.primaryAccent.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      Icons.auto_awesome_rounded,
+                      color: colors.primaryAccent,
+                      size: 24,
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Random Topic Challenge',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            color: colors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Get a random topic and time limit to speak on the fly.',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: colors.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    color: colors.textMuted,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 28),
             const SectionHeader(title: 'Quick practice'),
             const SizedBox(height: 14),
             LayoutBuilder(

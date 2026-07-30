@@ -12,6 +12,10 @@ class SessionResult {
     required this.pressureFingerprint,
     required this.recommendedDrillTitle,
     required this.recommendedDrillDescription,
+    this.summary = '',
+    this.strengths = const [],
+    this.improvements = const [],
+    this.fullTranscript = const [],
   });
 
   final double recoveryImprovement;
@@ -24,6 +28,10 @@ class SessionResult {
   final Map<String, PressureFingerprintLevel> pressureFingerprint;
   final String recommendedDrillTitle;
   final String recommendedDrillDescription;
+  final String summary;
+  final List<String> strengths;
+  final List<String> improvements;
+  final List<String> fullTranscript;
 }
 
 enum PressureFingerprintLevel {

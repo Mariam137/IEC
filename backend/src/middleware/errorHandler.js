@@ -2,57 +2,66 @@
  * Centralized error handler middleware
  */
 const errorHandler = (err, req, res, next) => {
-  console.error(err.stack); // Log error for debugging (server-side only)
+  // Log error for debugging (server-side only, never exposed to client)
+  console.error('Error:', err.message);
 
   // Handle Multer errors (file upload errors)
-  if (err.code === 'LIMIT_FILE_TYPES' || err.message.includes('Invalid file type')) {
+  if (err.code === 'LIMIT_FILE_TYPES' || (err.message && err.message.includes('Unsupported file type'))) {
     return res.status(400).json({
       success: false,
-      error: 'Invalid file type. Only MP4, M4A, MP3, WAV, and WebM files are allowed.'
+      error: 'Unsupported file type. Please upload a supported file format.',
     });
   } else if (err.code === 'LIMIT_FILE_SIZE') {
     return res.status(400).json({
       success: false,
-      error: 'File too large. Maximum file size is 100MB.'
+      error: 'File too large. Maximum file size is 20 MB.',
+    });
+  }
+
+  // Presentation upload errors
+  if (err.message && err.message.includes('No readable text')) {
+    return res.status(400).json({
+      success: false,
+      error: err.message,
     });
   }
 
   // Identify specific error types and return appropriate responses
-  if (err.message.includes('Deepgram authentication failed')) {
+  if (err.message && err.message.includes('Deepgram authentication failed')) {
     return res.status(401).json({
       success: false,
-      error: 'Deepgram authentication failed. Please check your API key.'
+      error: 'Deepgram authentication failed. Please check your API key.',
     });
-  } else if (err.message.includes('Deepgram rate limit exceeded')) {
+  } else if (err.message && err.message.includes('Deepgram rate limit exceeded')) {
     return res.status(429).json({
       success: false,
-      error: 'Deepgram rate limit exceeded. Please try again later.'
+      error: 'Deepgram rate limit exceeded. Please try again later.',
     });
-  } else if (err.message.includes('Invalid request to Deepgram API')) {
+  } else if (err.message && err.message.includes('Invalid request to Deepgram API')) {
     return res.status(400).json({
       success: false,
-      error: err.message
+      error: err.message,
     });
-  } else if (err.message.includes('Empty transcription')) {
+  } else if (err.message && err.message.includes('Empty transcription')) {
     return res.status(200).json({
       success: true,
       languageMode: req.body.languageMode || 'english',
       fullText: '',
       durationSeconds: 0,
       segments: [],
-      words: []
+      words: [],
     });
-  } else if (err.message.includes('No transcription')) {
+  } else if (err.message && err.message.includes('No transcription')) {
     return res.status(500).json({
       success: false,
-      error: err.message
+      error: err.message,
     });
   }
 
-  // Default error response
+  // Default error response — never expose stack traces
   res.status(500).json({
     success: false,
-    error: 'Internal server error occurred during transcription'
+    error: 'An internal server error occurred.',
   });
 };
 
