@@ -7,7 +7,6 @@ import '../../features/home/home_screen.dart';
 import '../../features/live_session/live_session_screen.dart';
 import '../../features/onboarding/onboarding_screen.dart';
 import '../../features/practice_setup/practice_setup_screen.dart';
-import '../../features/practice_setup/widgets/camera_test_screen.dart';
 import '../../features/pressure_replay/pressure_replay_screen.dart';
 import '../../features/profile/profile_screen.dart';
 import '../../features/progress/progress_screen.dart';

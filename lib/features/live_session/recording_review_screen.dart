@@ -31,7 +31,7 @@ class _RecordingReviewScreenState extends ConsumerState<RecordingReviewScreen> {
   bool _isPlaying = false;
   bool _isLoading = true;
   bool _hasError = false;
-  
+
   // Transcription state - ensure everything starts fresh
   bool _isTranscribing = false;
   bool _transcriptionCompleted = false;
@@ -337,38 +337,38 @@ class _RecordingReviewScreenState extends ConsumerState<RecordingReviewScreen> {
                       ),
                     )
                   : _transcriptionCompleted
-                      ? Row(
-                          children: [
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                onPressed: _startTranscription,
-                                icon: const Icon(Icons.refresh),
-                                label: const Text('Retry'),
-                              ),
+                  ? Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _startTranscription,
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('Retry'),
+                          ),
+                        ),
+                      ],
+                    )
+                  : _transcriptionError != null
+                  ? Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _showRetryDialog,
+                            icon: const Icon(Icons.warning),
+                            label: const Text('Retry'),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: colors.danger,
+                              side: BorderSide(color: colors.danger),
                             ),
-                          ],
-                        )
-                      : _transcriptionError != null
-                          ? Row(
-                              children: [
-                                Expanded(
-                                  child: OutlinedButton.icon(
-                                    onPressed: _showRetryDialog,
-                                    icon: const Icon(Icons.warning),
-                                    label: const Text('Retry'),
-                                    style: OutlinedButton.styleFrom(
-                                      foregroundColor: colors.danger,
-                                      side: BorderSide(color: colors.danger),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            )
-                          : ElevatedButton.icon(
-                              onPressed: _startTranscription,
-                              icon: const Icon(Icons.text_fields),
-                              label: const Text('Generate Transcript'),
-                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  : ElevatedButton.icon(
+                      onPressed: _startTranscription,
+                      icon: const Icon(Icons.text_fields),
+                      label: const Text('Generate Transcript'),
+                    ),
             ),
           ],
         ),
@@ -529,8 +529,9 @@ class _RecordingReviewScreenState extends ConsumerState<RecordingReviewScreen> {
       }
 
       // Determine language mode based on the session
-      final languageMode = widget.recordedSession.language == PracticeLanguage.arabic 
-          ? 'arabic' 
+      final languageMode =
+          widget.recordedSession.language == PracticeLanguage.arabic
+          ? 'arabic'
           : 'english';
 
       // Create transcription service and call the backend
@@ -544,7 +545,8 @@ class _RecordingReviewScreenState extends ConsumerState<RecordingReviewScreen> {
       if (!response.success && response.fullText.isEmpty) {
         // Update state with no speech message
         setState(() {
-          _transcriptText = 'No speech was detected. Please record again and speak clearly.';
+          _transcriptText =
+              'No speech was detected. Please record again and speak clearly.';
           _transcriptionCompleted = true;
           _isTranscribing = false;
           _showTranscript = true;
@@ -572,27 +574,6 @@ class _RecordingReviewScreenState extends ConsumerState<RecordingReviewScreen> {
         _isTranscribing = false;
       });
     }
-  }
-
-  /// Shows the transcription result in a dialog
-  void _showTranscriptDialog() {
-    if (_transcriptText == null) return;
-
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Transcript'),
-        content: SingleChildScrollView(
-          child: Text(_transcriptText!),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
-    );
   }
 
   /// Shows a retry confirmation dialog when transcription fails

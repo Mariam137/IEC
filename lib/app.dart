@@ -5,7 +5,6 @@ import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'models/practice_session.dart';
 import 'providers/app_state_provider.dart';
-import 'providers/recording_provider.dart';
 
 class StageLoopApp extends ConsumerWidget {
   const StageLoopApp({super.key});

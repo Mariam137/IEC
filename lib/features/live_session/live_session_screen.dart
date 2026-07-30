@@ -11,6 +11,7 @@ import '../../providers/app_state_provider.dart';
 import '../../providers/practice_setup_provider.dart';
 import '../../providers/session_provider.dart';
 import '../../providers/recording_provider.dart';
+import '../../services/posture_analyzer.dart';
 import '../breakpoint/breakpoint_overlay.dart';
 import 'recording_review_screen.dart';
 import 'widgets/interviewer_avatar.dart';
@@ -226,11 +227,12 @@ class _LiveSessionScreenState extends ConsumerState<LiveSessionScreen> {
         ),
       );
 
-      if (confirmed == true) {
+      if (confirmed == true && context.mounted) {
         final recordedSession = await ref
             .read(recordingControllerProvider.notifier)
             .stopRecording();
         liveNotifier.endSession();
+        if (!context.mounted) return;
 
         if (recordedSession != null) {
           // Navigate to recording review screen
@@ -379,6 +381,20 @@ class _VideoArea extends ConsumerWidget {
             right: 14,
             child: UserPreviewCard(cameraOn: cameraOn),
           ),
+          if (cameraOn)
+            Positioned(
+              top: 14,
+              left: 14,
+              child: ValueListenableBuilder<PostureMetrics>(
+                valueListenable: ref
+                    .read(recordingControllerProvider.notifier)
+                    .cameraService
+                    .postureMetrics,
+                builder: (context, metrics, _) {
+                  return _BodyLanguageOverlay(metrics: metrics);
+                },
+              ),
+            ),
           Positioned(
             left: 14,
             right: 14,
@@ -399,6 +415,99 @@ class _VideoArea extends ConsumerWidget {
                   height: 1.3,
                 ),
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BodyLanguageOverlay extends StatelessWidget {
+  const _BodyLanguageOverlay({required this.metrics});
+
+  final PostureMetrics metrics;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!metrics.poseDetected) {
+      return const _AnalysisBadge(
+        icon: Icons.accessibility_new_rounded,
+        label: 'Analyzing pose',
+        isGood: null,
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _AnalysisBadge(
+          icon: Icons.self_improvement_rounded,
+          label: metrics.isSlouching ? 'Posture warning' : 'Posture good',
+          isGood: !metrics.isSlouching,
+        ),
+        const SizedBox(height: 6),
+        _AnalysisBadge(
+          icon: Icons.remove_red_eye_outlined,
+          label: metrics.isLookingAway ? 'Look at camera' : 'Eye contact good',
+          isGood: !metrics.isLookingAway,
+        ),
+        const SizedBox(height: 6),
+        _AnalysisBadge(
+          icon: Icons.pan_tool_alt_rounded,
+          label: metrics.isFidgeting ? 'Movement warning' : 'Movement good',
+          isGood: !metrics.isFidgeting,
+        ),
+      ],
+    );
+  }
+}
+
+class _AnalysisBadge extends StatelessWidget {
+  const _AnalysisBadge({
+    required this.icon,
+    required this.label,
+    required this.isGood,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool? isGood;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final statusColor = isGood == null
+        ? colors.textMuted
+        : isGood!
+        ? colors.success
+        : colors.danger;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+      decoration: BoxDecoration(
+        color: colors.surface.withValues(alpha: 0.92),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: statusColor.withValues(alpha: 0.8)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.12),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: statusColor),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: TextStyle(
+              color: statusColor,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
             ),
           ),
         ],
@@ -440,9 +549,10 @@ class _TranscriptPanel extends StatelessWidget {
                     fontSize: 12,
                     color: status.contains('Error') || status.contains('Error')
                         ? colors.danger
-                        : status.contains('Connected') || status.contains('Listening')
-                            ? colors.success
-                            : colors.textMuted,
+                        : status.contains('Connected') ||
+                              status.contains('Listening')
+                        ? colors.success
+                        : colors.textMuted,
                   ),
                 ),
             ],
@@ -501,8 +611,6 @@ class _ControlsBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final isRecording = recordingState.status == RecordingStatus.recording;
-    final isPaused = recordingState.status == RecordingStatus.paused;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),

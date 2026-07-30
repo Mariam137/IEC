@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:camera/camera.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/practice_session.dart';
 import '../models/recorded_session.dart';
@@ -118,7 +117,8 @@ class RecordingController extends StateNotifier<RecordingState> {
     // access to the microphone — never record video (with audio) there.
     if (isSpeechRecognitionActive) {
       state = state.copyWith(
-        errorMessage: 'Recording is disabled while live transcription is active',
+        errorMessage:
+            'Recording is disabled while live transcription is active',
       );
       return;
     }
@@ -177,8 +177,9 @@ class RecordingController extends StateNotifier<RecordingState> {
 
   Future<RecordedSession?> stopRecording() async {
     if (state.status != RecordingStatus.recording &&
-        state.status != RecordingStatus.paused)
+        state.status != RecordingStatus.paused) {
       return null;
+    }
 
     try {
       _timer?.cancel();

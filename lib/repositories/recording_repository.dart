@@ -63,7 +63,6 @@ class RecordingRepository {
 
       for (final entity in sessionDirs) {
         if (entity is Directory) {
-          final sessionDirName = path.basename(entity.path);
           final metadataFile = File('${entity.path}/session.json');
 
           if (await metadataFile.exists()) {

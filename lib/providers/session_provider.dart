@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:speech_to_text/speech_recognition_result.dart' as speech_result;
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 
 import '../controllers/recording_controller.dart';
@@ -138,7 +139,10 @@ class LiveSessionNotifier extends StateNotifier<LiveSessionState?> {
     _initSpeech();
 
     // Start the timer for the pressure event (no transcript is generated here)
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) => _tickForPressure());
+    _ticker = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => _tickForPressure(),
+    );
   }
 
   void _tickForPressure() {
@@ -147,9 +151,7 @@ class LiveSessionNotifier extends StateNotifier<LiveSessionState?> {
 
     final elapsed = current.elapsed + const Duration(seconds: 1);
 
-    state = current.copyWith(
-      elapsed: elapsed,
-    );
+    state = current.copyWith(elapsed: elapsed);
 
     // Auto-trigger the pressure event around the 11 second mark.
     if (!current.pressureEventFired && elapsed.inSeconds >= 11) {
@@ -179,28 +181,32 @@ class LiveSessionNotifier extends StateNotifier<LiveSessionState?> {
         final locales = await _speech.locales();
         stt.LocaleName? chosen;
         for (final l in locales) {
-          if (l.localeId == 'en_US') { chosen = l; break; }
+          if (l.localeId == 'en_US') {
+            chosen = l;
+            break;
+          }
         }
         if (chosen == null) {
           for (final l in locales) {
-            if (l.localeId == 'en_GB') { chosen = l; break; }
+            if (l.localeId == 'en_GB') {
+              chosen = l;
+              break;
+            }
           }
         }
         chosen ??= locales.cast<stt.LocaleName?>().firstWhere(
-              (l) => l!.localeId.startsWith('en'),
-              orElse: () => locales.isNotEmpty ? locales.first : null,
-            );
+          (l) => l!.localeId.startsWith('en'),
+          orElse: () => locales.isNotEmpty ? locales.first : null,
+        );
         if (chosen == null) {
           _setStatus('Speech recognition unavailable');
           return;
         }
         _selectedLocaleId = chosen.localeId;
-        print('[STT] Selected locale: $_selectedLocaleId (${chosen.name})');
       }
 
       _startListening();
-    } catch (e) {
-      print('[STT] init error: $e');
+    } catch (_) {
       _setStatus('Speech recognition error');
     }
   }
@@ -211,16 +217,18 @@ class LiveSessionNotifier extends StateNotifier<LiveSessionState?> {
 
     _speech.listen(
       onResult: _onSpeechResult,
-      partialResults: true,
-      cancelOnError: false,
-      listenMode: stt.ListenMode.dictation,
-      localeId: _selectedLocaleId,
+      listenOptions: stt.SpeechListenOptions(
+        partialResults: true,
+        cancelOnError: false,
+        listenMode: stt.ListenMode.dictation,
+        localeId: _selectedLocaleId,
+      ),
     );
 
     _setStatus('Listening…');
   }
 
-  void _onSpeechResult(stt.SpeechRecognitionResult result) {
+  void _onSpeechResult(speech_result.SpeechRecognitionResult result) {
     final words = result.recognizedWords.trim();
     if (words.isEmpty) return; // Silence / empty partials produce nothing.
 
@@ -251,7 +259,6 @@ class LiveSessionNotifier extends StateNotifier<LiveSessionState?> {
   }
 
   void _onSpeechStatus(String status) {
-    print('[STT] status: $status');
     if (!_sessionActive) return;
 
     // Android stops recognition after a pause; restart automatically.
@@ -265,7 +272,6 @@ class LiveSessionNotifier extends StateNotifier<LiveSessionState?> {
   }
 
   void _onSpeechError(dynamic error) {
-    print('[STT] error: $error');
     _isListening = false;
     if (!_sessionActive) return;
 
@@ -276,7 +282,7 @@ class LiveSessionNotifier extends StateNotifier<LiveSessionState?> {
     }
     _setStatus('Speech recognition error');
 
-    // With cancelOnError: false, still attempt to resume after a short delay.
+    // With cancelOnError disabled, still attempt to resume after a short delay.
     _restartTimer?.cancel();
     _restartTimer = Timer(const Duration(milliseconds: 300), () {
       if (_sessionActive && !_isListening) _startListening();
@@ -353,7 +359,7 @@ class LiveSessionNotifier extends StateNotifier<LiveSessionState?> {
       currentCue: null,
       clearCue: true,
     );
-    
+
     // Reset transcript for retry
     state = state!.copyWith(
       finalTranscript: '',
@@ -376,13 +382,13 @@ class LiveSessionNotifier extends StateNotifier<LiveSessionState?> {
   void endSession() {
     final current = state;
     if (current == null) return;
-    
+
     // Clean up live transcription resources
     _cleanupLiveTranscription();
-    
+
     // Cancel the ticker
     _ticker?.cancel();
-    
+
     // Update session state
     state = current.copyWith(sessionEnded: true);
   }

@@ -8,7 +8,7 @@ import '../config/api_config.dart';
 /// Service class for handling transcription requests to the backend
 class TranscriptionService {
   /// Uploads a video file and gets the transcription
-  /// 
+  ///
   /// [filePath] - Path to the video file to transcribe
   /// [languageMode] - Language mode ('english' or 'arabic')
   /// Returns a [TranscriptionResponse] on success
@@ -21,21 +21,16 @@ class TranscriptionService {
       if (filePath.isEmpty) {
         throw TranscriptionException('File path cannot be empty');
       }
-      
+
       if (!await File(filePath).exists()) {
         throw TranscriptionException('File does not exist: $filePath');
       }
-      
-      if (languageMode != 'english' && languageMode != 'arabic') {
-        throw TranscriptionException('Invalid language mode. Use "english" or "arabic"');
-      }
 
-      // Get file stats for debugging
-      final file = File(filePath);
-      final fileStat = await file.stat();
-      print('[DEBUG] Request URL: ${ApiConfig.baseUrl}${ApiConfig.transcriptionEndpoint}');
-      print('[DEBUG] Recording path: $filePath');
-      print('[DEBUG] File size: ${fileStat.size} bytes');
+      if (languageMode != 'english' && languageMode != 'arabic') {
+        throw TranscriptionException(
+          'Invalid language mode. Use "english" or "arabic"',
+        );
+      }
 
       // Create multipart request
       var request = http.MultipartRequest(
@@ -44,11 +39,15 @@ class TranscriptionService {
       );
 
       // Add the file
-      request.files.add(await http.MultipartFile.fromPath(
-        'file',
-        filePath,
-        contentType: MediaType.parse('video/mp4'), // Using video/mp4 as default
-      ));
+      request.files.add(
+        await http.MultipartFile.fromPath(
+          'file',
+          filePath,
+          contentType: MediaType.parse(
+            'video/mp4',
+          ), // Using video/mp4 as default
+        ),
+      );
 
       // Add language mode
       request.fields['languageMode'] = languageMode;
@@ -57,21 +56,20 @@ class TranscriptionService {
       var streamedResponse = await request.send().timeout(
         const Duration(seconds: 90),
         onTimeout: () {
-          throw TranscriptionException('Request timed out after 90 seconds. The transcription might be taking too long.');
+          throw TranscriptionException(
+            'Request timed out after 90 seconds. The transcription might be taking too long.',
+          );
         },
       );
 
       // Wait for the response
       var response = await http.Response.fromStream(streamedResponse);
 
-      print('[DEBUG] HTTP Status Code: ${response.statusCode}');
-      print('[DEBUG] Backend Response Body: ${response.body}');
-
       // Check if the request was successful
       if (response.statusCode == 200) {
         // Parse the JSON response
         final jsonData = json.decode(response.body);
-        
+
         // Validate response structure
         if (jsonData is! Map<String, dynamic>) {
           throw TranscriptionException('Invalid response format from server');
@@ -86,7 +84,7 @@ class TranscriptionService {
             // Return a special response indicating no speech was detected
             return TranscriptionResponse.noSpeech();
           }
-          
+
           final error = jsonData['error'] ?? 'Unknown error occurred';
           throw TranscriptionException(error.toString());
         }
@@ -100,28 +98,42 @@ class TranscriptionService {
         if (code == 'NO_SPEECH') {
           return TranscriptionResponse.noSpeech();
         }
-        final error = jsonData['error'] ?? 'HTTP ${response.statusCode}: ${response.reasonPhrase}';
+        final error =
+            jsonData['error'] ??
+            'HTTP ${response.statusCode}: ${response.reasonPhrase}';
         throw TranscriptionException(error.toString());
       } else {
         // Handle HTTP errors by parsing the error message from the response
         final jsonData = json.decode(response.body);
-        final error = jsonData['error'] ?? 'HTTP ${response.statusCode}: ${response.reasonPhrase}';
+        final error =
+            jsonData['error'] ??
+            'HTTP ${response.statusCode}: ${response.reasonPhrase}';
         throw TranscriptionException(error.toString());
       }
     } on SocketException {
-      throw TranscriptionException('Backend server is unreachable. Please check your network connection and server status.');
+      throw TranscriptionException(
+        'Backend server is unreachable. Please check your network connection and server status.',
+      );
     } on HttpException {
-      throw TranscriptionException('Network error occurred while connecting to the server.');
+      throw TranscriptionException(
+        'Network error occurred while connecting to the server.',
+      );
     } on FormatException {
-      throw TranscriptionException('Invalid response format received from the server.');
+      throw TranscriptionException(
+        'Invalid response format received from the server.',
+      );
     } on TranscriptionException {
       // Re-throw our custom exceptions
       rethrow;
     } on TimeoutException {
-      throw TranscriptionException('Request timed out after 90 seconds. The transcription might be taking too long.');
+      throw TranscriptionException(
+        'Request timed out after 90 seconds. The transcription might be taking too long.',
+      );
     } catch (e) {
       // Handle any other unexpected errors
-      throw TranscriptionException('Unexpected error occurred: ${e.toString()}');
+      throw TranscriptionException(
+        'Unexpected error occurred: ${e.toString()}',
+      );
     }
   }
 }
@@ -150,11 +162,13 @@ class TranscriptionResponse {
       languageMode: json['languageMode'] ?? 'english',
       fullText: json['fullText'] ?? '',
       durationSeconds: (json['durationSeconds'] ?? 0).toDouble(),
-      segments: (json['segments'] as List<dynamic>?)
+      segments:
+          (json['segments'] as List<dynamic>?)
               ?.map((segment) => TranscriptionSegment.fromJson(segment))
               .toList() ??
           [],
-      words: (json['words'] as List<dynamic>?)
+      words:
+          (json['words'] as List<dynamic>?)
               ?.map((word) => TranscriptionWord.fromJson(word))
               .toList() ??
           [],
