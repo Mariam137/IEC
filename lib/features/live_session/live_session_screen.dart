@@ -102,9 +102,15 @@ class _LiveSessionScreenState extends ConsumerState<LiveSessionScreen> {
                           recordingState: recordingState,
                         ),
                         const SizedBox(height: 16),
-                        _TranscriptPanel(
-                          lines: liveState.transcriptLines,
-                          status: liveState.speechStatus,
+                        _SpeechStatusRow(status: liveState.speechStatus),
+                        const SizedBox(height: 12),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            onPressed: liveNotifier.doneAnswering,
+                            icon: const Icon(Icons.check_circle_outline, size: 18),
+                            label: const Text('Done answering'),
+                          ),
                         ),
                         const SizedBox(height: 16),
                         Wrap(
@@ -255,9 +261,11 @@ class _LiveSessionScreenState extends ConsumerState<LiveSessionScreen> {
         }
       }
     } else {
-      // If not recording, just end the session
+      // If not recording, end the session and navigate to results
       liveNotifier.endSession();
-      context.pop();
+      if (context.mounted) {
+        context.go('/session-results');
+      }
     }
   }
 }
@@ -407,70 +415,54 @@ class _VideoArea extends ConsumerWidget {
   }
 }
 
-class _TranscriptPanel extends StatelessWidget {
-  const _TranscriptPanel({required this.lines, this.status = ''});
-  final List<String> lines;
+/// Compact speech-recognition status indicator. The recognized transcript is
+/// intentionally NOT shown here — it appears only after the session ends.
+class _SpeechStatusRow extends StatelessWidget {
+  const _SpeechStatusRow({required this.status});
   final String status;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final isError = status.contains('denied') ||
+        status.contains('unavailable') ||
+        status.contains('error');
+    final isListening = status.contains('Listening');
+
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
         color: colors.surface,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: colors.border),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Live transcript',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              if (status.isNotEmpty)
-                Text(
-                  status,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: status.contains('Error') || status.contains('Error')
-                        ? colors.danger
-                        : status.contains('Connected') || status.contains('Listening')
-                            ? colors.success
-                            : colors.textMuted,
-                  ),
-                ),
-            ],
+          Icon(
+            isError
+                ? Icons.mic_off_rounded
+                : isListening
+                    ? Icons.mic_rounded
+                    : Icons.hourglass_top_rounded,
+            size: 16,
+            color: isError
+                ? colors.danger
+                : isListening
+                    ? colors.success
+                    : colors.textMuted,
           ),
-          const SizedBox(height: 10),
-          if (lines.isEmpty && status.contains('Listening'))
-            Text(
-              'Speak now...',
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              status.isEmpty ? 'Preparing microphone…' : status,
               style: TextStyle(
-                fontStyle: FontStyle.italic,
                 fontSize: 13,
-                color: colors.textMuted,
-              ),
-            )
-          else
-            ...lines.map(
-              (line) => Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Text(
-                  line,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: colors.textSecondary,
-                    height: 1.4,
-                  ),
-                ),
+                fontWeight: FontWeight.w600,
+                color: isError ? colors.danger : colors.textSecondary,
               ),
             ),
+          ),
         ],
       ),
     );

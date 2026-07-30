@@ -17,6 +17,7 @@ if (!process.env.DEEPGRAM_API_KEY) {
 
 // Import routes
 const transcriptionRoutes = require('./routes/transcriptionRoutes');
+const interviewRoutes = require('./routes/interviewRoutes');
 
 // Create uploads directory if it doesn't exist
 const uploadsDir = path.join(__dirname, '../uploads');
@@ -43,6 +44,7 @@ app.get('/health', (req, res) => {
 
 // Routes
 app.use('/api', transcriptionRoutes);
+app.use('/api/interview', interviewRoutes);
 
 // Error handling middleware
 app.use(require('./middleware/errorHandler'));

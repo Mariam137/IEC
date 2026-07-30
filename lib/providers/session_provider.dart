@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:speech_to_text/speech_recognition_result.dart' as stt;
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 
 import '../controllers/recording_controller.dart';
+import '../models/interview_turn.dart';
 import '../models/practice_session.dart';
 import '../models/pressure_event.dart';
 import '../services/mock_analysis_service.dart';
@@ -29,8 +31,8 @@ class LiveSessionState {
     this.sessionEnded = false,
     this.retryFinished = false,
     this.speechStatus = '',
-    this.finalTranscript = '',
-    this.interimTranscript = '',
+    this.interviewTurns = const [],
+    this.hasLiveTranscript = false,
   });
 
   final PracticeSession session;
@@ -49,8 +51,12 @@ class LiveSessionState {
   final bool sessionEnded;
   final bool retryFinished;
   final String speechStatus;
-  final String finalTranscript;
-  final String interimTranscript;
+
+  /// Completed question/answer turns, shown only after the session ends.
+  final List<InterviewTurn> interviewTurns;
+
+  /// True when real speech has been captured (used by the review flow).
+  final bool hasLiveTranscript;
 
   LiveSessionState copyWith({
     Duration? elapsed,
@@ -69,8 +75,8 @@ class LiveSessionState {
     bool? sessionEnded,
     bool? retryFinished,
     String? speechStatus,
-    String? finalTranscript,
-    String? interimTranscript,
+    List<InterviewTurn>? interviewTurns,
+    bool? hasLiveTranscript,
   }) {
     return LiveSessionState(
       session: session,
@@ -89,8 +95,8 @@ class LiveSessionState {
       sessionEnded: sessionEnded ?? this.sessionEnded,
       retryFinished: retryFinished ?? this.retryFinished,
       speechStatus: speechStatus ?? this.speechStatus,
-      finalTranscript: finalTranscript ?? this.finalTranscript,
-      interimTranscript: interimTranscript ?? this.interimTranscript,
+      interviewTurns: interviewTurns ?? this.interviewTurns,
+      hasLiveTranscript: hasLiveTranscript ?? this.hasLiveTranscript,
     );
   }
 }
@@ -114,6 +120,11 @@ class LiveSessionNotifier extends StateNotifier<LiveSessionState?> {
   Timer? _restartTimer;
   String? _selectedLocaleId;
 
+  // Internal transcript buffers — never published to the live-session UI.
+  String _currentInterimText = '';
+  String _currentFinalAnswer = '';
+  DateTime? _answerStartedAt;
+
   void start(PracticeSession session) {
     _ticker?.cancel();
     final question = _interviewService.openingQuestion(
@@ -121,7 +132,10 @@ class LiveSessionNotifier extends StateNotifier<LiveSessionState?> {
       session.language,
     );
 
-    // Clear previous transcript and mark the session active
+    // Clear every previous transcript, turn and error state
+    _currentInterimText = '';
+    _currentFinalAnswer = '';
+    _answerStartedAt = null;
     _sessionActive = true;
     isSpeechRecognitionActive = true;
     state = LiveSessionState(
@@ -130,8 +144,8 @@ class LiveSessionNotifier extends StateNotifier<LiveSessionState?> {
       transcriptLines: const [],
       metrics: _analysisService.baselineMetrics(),
       speechStatus: 'Preparing microphone…',
-      finalTranscript: '',
-      interimTranscript: '',
+      interviewTurns: const [],
+      hasLiveTranscript: false,
     );
 
     // Start native on-device speech recognition
@@ -211,9 +225,11 @@ class LiveSessionNotifier extends StateNotifier<LiveSessionState?> {
 
     _speech.listen(
       onResult: _onSpeechResult,
-      partialResults: true,
-      cancelOnError: false,
-      listenMode: stt.ListenMode.dictation,
+      listenOptions: stt.SpeechListenOptions(
+        partialResults: true,
+        cancelOnError: false,
+        listenMode: stt.ListenMode.dictation,
+      ),
       localeId: _selectedLocaleId,
     );
 
@@ -227,27 +243,85 @@ class LiveSessionNotifier extends StateNotifier<LiveSessionState?> {
     final current = state;
     if (current == null || current.sessionEnded) return;
 
-    // speech_to_text returns cumulative recognizedWords for the current
-    // utterance, so we replace the interim line rather than appending.
-    // When a result is final, append it to the accumulated final transcript.
+    // Store internally WITHOUT updating state — the transcript is hidden
+    // during the live session, so no rebuild is needed per partial result.
+    _answerStartedAt ??= DateTime.now();
+
     if (result.finalResult) {
-      final combined = current.finalTranscript.isEmpty
+      // Final results are appended once; interim is cleared.
+      _currentFinalAnswer = _currentFinalAnswer.isEmpty
           ? words
-          : '${current.finalTranscript} $words';
-      state = current.copyWith(
-        finalTranscript: combined,
-        interimTranscript: '',
-        transcriptLines: [combined],
-      );
+          : '$_currentFinalAnswer $words';
+      _currentInterimText = '';
     } else {
-      final combined = current.finalTranscript.isEmpty
-          ? words
-          : '${current.finalTranscript} $words';
+      // Partial results replace the interim text (cumulative, not appended).
+      _currentInterimText = words;
+    }
+  }
+
+  /// User tapped "Done answering": stop listening, merge final + interim,
+  /// dedupe overlapping words, and store the completed interview turn.
+  void doneAnswering() {
+    final current = state;
+    if (current == null || current.sessionEnded) return;
+
+    _speech.stop();
+    _isListening = false;
+
+    // Combine finalized text with any trailing interim text.
+    var answer = _currentFinalAnswer;
+    final interim = _currentInterimText.trim();
+    if (interim.isNotEmpty) {
+      answer = answer.isEmpty ? interim : _mergeDedup(answer, interim);
+    }
+    answer = answer.trim();
+
+    if (answer.isNotEmpty) {
+      final turn = InterviewTurn(
+        question: current.currentQuestion,
+        answer: answer,
+        startedAt: _answerStartedAt ?? DateTime.now(),
+        completedAt: DateTime.now(),
+      );
       state = current.copyWith(
-        interimTranscript: words,
-        transcriptLines: [combined],
+        interviewTurns: [...current.interviewTurns, turn],
+        hasLiveTranscript: true,
+        speechStatus: 'Processing answer',
       );
     }
+
+    // Clear buffers for the next answer.
+    _currentInterimText = '';
+    _currentFinalAnswer = '';
+    _answerStartedAt = null;
+
+    // Resume listening for the next answer after a short pause.
+    if (_sessionActive) {
+      _restartTimer?.cancel();
+      _restartTimer = Timer(const Duration(milliseconds: 300), () {
+        if (_sessionActive && !_isListening) _startListening();
+      });
+    }
+  }
+
+  /// Merge [base] and [extra], removing words at the seam that are already
+  /// the tail of [base] (final and interim text often overlap).
+  String _mergeDedup(String base, String extra) {
+    final baseWords = base.split(RegExp(r'\s+'));
+    final extraWords = extra.split(RegExp(r'\s+'));
+    var overlap = 0;
+    final maxOverlap =
+        baseWords.length < extraWords.length ? baseWords.length : extraWords.length;
+    for (var n = maxOverlap; n > 0; n--) {
+      final tail = baseWords.sublist(baseWords.length - n).join(' ');
+      final head = extraWords.sublist(0, n).join(' ');
+      if (tail.toLowerCase() == head.toLowerCase()) {
+        overlap = n;
+        break;
+      }
+    }
+    final remaining = extraWords.sublist(overlap).join(' ');
+    return remaining.isEmpty ? base : '$base $remaining';
   }
 
   void _onSpeechStatus(String status) {
@@ -285,7 +359,7 @@ class LiveSessionNotifier extends StateNotifier<LiveSessionState?> {
 
   void _setStatus(String status) {
     final current = state;
-    if (current == null) return;
+    if (current == null || current.speechStatus == status) return;
     state = current.copyWith(speechStatus: status);
   }
 
@@ -354,12 +428,11 @@ class LiveSessionNotifier extends StateNotifier<LiveSessionState?> {
       clearCue: true,
     );
     
-    // Reset transcript for retry
-    state = state!.copyWith(
-      finalTranscript: '',
-      interimTranscript: '',
-      transcriptLines: const [],
-    );
+    // Reset in-progress answer buffers for retry (completed turns are kept)
+    _currentInterimText = '';
+    _currentFinalAnswer = '';
+    _answerStartedAt = null;
+    state = state!.copyWith(transcriptLines: const []);
   }
 
   /// Stop recognition, cancel restart timers, mark session inactive.
@@ -372,19 +445,46 @@ class LiveSessionNotifier extends StateNotifier<LiveSessionState?> {
     _speech.stop();
   }
 
-  /// End the live session and clean up resources
+  /// End the live session and clean up resources.
+  /// Completed interview turns are preserved for the review screen.
   void endSession() {
     final current = state;
     if (current == null) return;
-    
-    // Clean up live transcription resources
+
+    // Capture any in-progress answer before shutting down.
+    var turns = current.interviewTurns;
+    var hasTranscript = current.hasLiveTranscript;
+    var pending = _currentFinalAnswer;
+    final interim = _currentInterimText.trim();
+    if (interim.isNotEmpty) {
+      pending = pending.isEmpty ? interim : _mergeDedup(pending, interim);
+    }
+    pending = pending.trim();
+    if (pending.isNotEmpty) {
+      turns = [
+        ...turns,
+        InterviewTurn(
+          question: current.currentQuestion,
+          answer: pending,
+          startedAt: _answerStartedAt ?? DateTime.now(),
+          completedAt: DateTime.now(),
+        ),
+      ];
+      hasTranscript = true;
+    }
+
+    // Stop recognition, cancel restart timers, mark session inactive.
     _cleanupLiveTranscription();
-    
+
     // Cancel the ticker
     _ticker?.cancel();
-    
-    // Update session state
-    state = current.copyWith(sessionEnded: true);
+
+    // Update session state, preserving the completed turns
+    state = current.copyWith(
+      sessionEnded: true,
+      interviewTurns: turns,
+      hasLiveTranscript: hasTranscript,
+    );
   }
 
   void finishRetryAttempt() {
@@ -402,6 +502,10 @@ class LiveSessionNotifier extends StateNotifier<LiveSessionState?> {
 
   void clear() {
     _ticker?.cancel();
+    _restartTimer?.cancel();
+    _currentInterimText = '';
+    _currentFinalAnswer = '';
+    _answerStartedAt = null;
     state = null;
   }
 

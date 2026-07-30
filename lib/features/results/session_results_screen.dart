@@ -106,6 +106,76 @@ class SessionResultsScreen extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 24),
+            if (sessionState == null ||
+                sessionState.interviewTurns.isEmpty) ...[
+              const SectionHeader(title: 'Interview transcript'),
+              const SizedBox(height: 14),
+              StageCard(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    'No speech was captured during this session.',
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: colors.textMuted,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ] else ...[
+              const SectionHeader(title: 'Interview transcript'),
+              const SizedBox(height: 14),
+              ...sessionState.interviewTurns.map(
+                (turn) => Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: StageCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Interviewer',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: colors.textMuted,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          turn.question,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: colors.textPrimary,
+                            height: 1.35,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'Your answer',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: colors.textMuted,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          turn.answer,
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: colors.textSecondary,
+                            height: 1.45,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             const SectionHeader(title: 'Breakpoint timeline'),
             const SizedBox(height: 14),
             StageCard(
